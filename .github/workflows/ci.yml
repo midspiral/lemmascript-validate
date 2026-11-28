@@ -22,10 +22,19 @@ jobs:
         run: npm ci
 
       - name: Clone Velvet fork
-        run: test -d ../velvet || git clone --branch lemma2 https://github.com/namin/velvet.git ../velvet
+        id: velvet
+        run: |
+          test -d ../velvet || git clone --depth 1 --branch lemma2 https://github.com/namin/velvet.git ../velvet
+          echo "sha=$(git -C ../velvet rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Velvet build artifacts
+        uses: actions/cache@v4
+        with:
+          path: ../velvet/.lake/build
+          key: velvet-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-${{ steps.velvet.outputs.sha }}
 
       - name: Clone LemmaScript
-        run: test -d ../LemmaScript || git clone --branch main https://github.com/midspiral/LemmaScript.git ../LemmaScript
+        run: test -d ../LemmaScript || git clone --depth 1 --branch main https://github.com/midspiral/LemmaScript.git ../LemmaScript
 
       - name: Setup Lean & build core
         uses: leanprover/lean-action@v1

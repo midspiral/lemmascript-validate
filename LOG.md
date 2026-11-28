@@ -102,7 +102,7 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
 
 - **Location:** `LemmaScript/tools/src/extract.ts:1887` (`Node.isSwitchStatement` → `stripExitBreaks`).
 - **Backend:** **Both Dafny and Lean.**
-- **Upstream PR:** [midspiral/LemmaScript#414](https://github.com/midspiral/LemmaScript/pull/414) (`fix-switch-guarded-break` branch, updated at `06e656b`).
+- **Upstream PR:** [midspiral/LemmaScript#414](https://github.com/midspiral/LemmaScript/pull/414) (`fix-switch-guarded-break` branch, updated at `b1ab2be`).
 - **What went wrong:**
   - `extract.ts:1887` stripped switch exit `break`s via `b.filter(st => st.kind !== "break")`, which only removes *top-level* `break` statements in a clause.
   - A nested `break` inside an `if` branch (`if (flag) break;`) was left intact in the `switch` → `match` arm.
@@ -140,8 +140,8 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
   - Refutation: `Generated.SwitchGuardedBreak.switchGuardedBreak_preFix_not_sim` in [`Generated/SwitchGuardedBreakValid.lean`](Generated/SwitchGuardedBreakValid.lean).
   - Certification of fix: `Generated.SwitchGuardedBreak.switchGuardedBreak_sim` + `switchGuardedBreak_ts_sound` in [`Generated/SwitchGuardedBreakValid.lean`](Generated/SwitchGuardedBreakValid.lean).
 - **Fix (`fix-switch-guarded-break`):**
-  - Replace `stripExitBreaks` in `extract.ts` with `eliminateSwitchBreaks`, which rewrites switch-targeted `break`s inside `if`/`else` branches into structured `if/else` (chaining clause fallthrough continuations accurately and stopping at nested loops/switches).
-  - Add regression tests for both Dafny (`dafny verify` positive + negative) and Lean in `tools/tests/switch-guarded-break.test.ts`.
+  - Replace `stripExitBreaks` in `extract.ts` with `eliminateSwitchBreaks` (direct structured `if/else` for simple single-branch guards) plus a linear `rewriteWithBreakFlag` fallback (fresh `_switchBroken` flag when a dual-fallthrough `if` has subsequent statements), keeping direct `if/else` lowering on single-branch guards even inside flag-mode clauses so TypeScript narrowing (e.g. `if (v === undefined) break; n = v + 1;`) stays in scope.
+  - Add regression tests for both Dafny (`dafny verify` positive + negative + 10-guard linearity + narrowing preservation) and Lean in `tools/tests/switch-guarded-break.test.ts`.
 
 ---
 

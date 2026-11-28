@@ -19,6 +19,7 @@ function loadTsFn(filePath, fnName) {
   let src = readFileSync(filePath, "utf8");
   src = src
     .replace(/export\s+function/g, "function")
+    .replace(/(\w+)\?:/g, "$1:")
     .replace(/:\s*\(number\s*\|\s*undefined\)\[\]/g, "")
     .replace(/:\s*number\s*\|\s*null\s*\|\s*undefined/g, "")
     .replace(/:\s*number\s*\|\s*null/g, "")
@@ -26,9 +27,11 @@ function loadTsFn(filePath, fnName) {
     .replace(/:\s*number\[\]\[\]/g, "")
     .replace(/:\s*number\[\]/g, "")
     .replace(/:\s*Item\[\]/g, "")
+    .replace(/:\s*Box/g, "")
     .replace(/:\s*number/g, "")
     .replace(/:\s*boolean/g, "")
     .replace(/^type\s+.*$/gm, "")
+    .replace(/^export\s+interface\s+.*$/gm, "")
     .replace(/^interface\s+.*$/gm, "")
     .replace(/\]!/g, "]");
   const sandbox = { Math };
@@ -57,6 +60,7 @@ const randInt = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
 
 const fns = {
   clamp: loadTsFn(path.join(examplesDir, "clamp.ts"), "clamp"),
+  arraySum: loadTsFn(path.join(examplesDir, "arraySum.ts"), "arraySum"),
   linearSearch: loadTsFn(path.join(examplesDir, "linearSearch.ts"), "linearSearch"),
   maxElement: loadTsFn(path.join(examplesDir, "maxElement.ts"), "maxElement"),
   isSorted: loadTsFn(path.join(examplesDir, "isSorted.ts"), "isSorted"),
@@ -66,6 +70,8 @@ const fns = {
   classifyNullish: loadTsFn(path.join(examplesDir, "nullish.ts"), "classifyNullish"),
   defaultNullish: loadTsFn(path.join(examplesDir, "nullish.ts"), "defaultNullish"),
   incrementNullish: loadTsFn(path.join(examplesDir, "nullish.ts"), "incrementNullish"),
+  reassignInIf: loadTsFn(path.join(examplesDir, "optionReassign.ts"), "reassignInIf"),
+  reassignAfterEarlyReturn: loadTsFn(path.join(examplesDir, "optionReassign.ts"), "reassignAfterEarlyReturn"),
   swap: loadTsFn(path.join(examplesDir, "swap.ts"), "swap"),
   liveAliasSwap: (arr, i, j) => {
     let result = arr;
@@ -176,5 +182,19 @@ for (let k = 0; k < 10; k++) {
   check(`liveAliasSwap([${arr}],${i},${j})`, fns.liveAliasSwap([...arr], i, j), ["liveAliasSwap", arr.join(","), `${i}`, `${j}`]);
 }
 
-console.log(`Differential testing (11 validated functions + liveAliasSwap): ${passed} passed, ${failed} failed.`);
+// 1b. arraySum (50 cases)
+for (let i = 0; i < 50; i++) {
+  const len = randInt(0, 20);
+  const arr = Array.from({ length: len }, () => randInt(-100, 100));
+  check(`arraySum([${arr}])`, fns.arraySum(arr), ["arraySum", arr.join(",")]);
+}
+
+// 10b. optionReassign (PR #408: undefined, 0, 1, random ints)
+for (const v of [undefined, 0, 1, -5, 42]) {
+  const arg = v === undefined ? "undefined" : `${v}`;
+  check(`reassignInIf(${arg})`, fns.reassignInIf(v), ["reassignInIf", arg]);
+  check(`reassignAfterEarlyReturn(${arg})`, fns.reassignAfterEarlyReturn(v), ["reassignAfterEarlyReturn", arg]);
+}
+
+console.log(`Differential testing (14 validated functions + liveAliasSwap): ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

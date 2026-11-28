@@ -170,6 +170,31 @@ const mutations = [
         (.ret (.var "result")))))`,
     },
   },
+  // ── Real LemmaScript Regression: PR #408 (`optionReassign`) ──
+  {
+    name: "optionReassign (PR #408 pre-fix bug!): stale `_x_val` binder (Velvet proves FALSE `res = 1`, caught by reassignInIf_sim!)",
+    file: "Generated/OptionReassignValid.lean",
+    checkVelvetStillPasses: true,
+    find: /method reassignInIf[\s\S]*?return 0/,
+    replace: `method reassignInIf (input : Option Int) returns (res : Int)
+  requires require_1: ((match input with | .some _value => _value == 1 | .none => false) : Prop)
+  ensures ensures_1: (res = 1 : Prop)
+  do
+    let mut x : Option Int := input
+    if _h0 : x.isSome = true then
+      let _x_val := x.get _h0
+      x := some 5
+      return _x_val
+    return 0`,
+  },
+
+  // ── Auto-generated `arraySum` ──
+  {
+    name: "arraySum: translator skips element (`sum := sum + arr[i]!` -> `sum := sum + 1`)",
+    file: "Generated/ArraySumValid.lean",
+    find: "sum := sum + arr[i]!",
+    replace: "sum := sum + 1",
+  },
 ];
 
 const envRes = spawnSync("lake", ["env", "printenv", "LEAN_PATH"], { cwd: repoRoot, encoding: "utf8" });

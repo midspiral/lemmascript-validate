@@ -52,6 +52,13 @@ def main (args : List String) : IO UInt32 := do
       IO.println (formatOutcome (evalStmt 1000 Generated.Clamp.clampAST st))
       return 0
     | _, _, _ => IO.eprintln "invalid args"; return 1
+  | ["arraySum", arrStr] =>
+    match parseIntList arrStr with
+    | .ok arr =>
+      let st : State := { env := [("arr", .arrRef 0)], heap := #[arr] }
+      IO.println (formatOutcome (evalStmt 10000 Generated.ArraySum.arraySumAST st))
+      return 0
+    | .error err => IO.eprintln err; return 1
   | ["linearSearch", arrStr, targetStr] =>
     match parseIntList arrStr, targetStr.toInt? with
     | .ok arr, some target =>
@@ -113,6 +120,20 @@ def main (args : List String) : IO UInt32 := do
     | .ok v =>
       let st : State := { env := [("value", v)] }
       IO.println (formatOutcome (evalStmt 1000 Generated.Nullish.incrementNullishAST st))
+      return 0
+    | .error err => IO.eprintln err; return 1
+  | ["reassignInIf", valStr] =>
+    match parseNullishInt valStr with
+    | .ok v =>
+      let st : State := { env := [("input", v)] }
+      IO.println (formatOutcome (evalStmt 1000 Generated.OptionReassign.reassignInIfAST st))
+      return 0
+    | .error err => IO.eprintln err; return 1
+  | ["reassignAfterEarlyReturn", valStr] =>
+    match parseNullishInt valStr with
+    | .ok v =>
+      let st : State := { env := [("input", v)] }
+      IO.println (formatOutcome (evalStmt 1000 Generated.OptionReassign.reassignAfterEarlyReturnAST st))
       return 0
     | .error err => IO.eprintln err; return 1
   | ["swap", arrStr, iStr, jStr] =>

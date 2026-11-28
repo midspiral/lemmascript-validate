@@ -878,6 +878,21 @@ theorem sorted_mono (arr : Array Int) (hs : Pure.sorted arr = true) (i j : Nat)
         return { proofVar: pv, targetExpr: `(fun (s : ${curSigma}) => ${p1} s >>= fun s' => pure (.done s'))` };
       }
 
+      if (s0.kind === "assign") {
+        // General assignment sequence inside loop body (e.g. `sum = sum + arr[i]; i = i + 1;`)
+        const pv1 = `hb_${++stepCounter}`;
+        const sc = mkScopeFromS("s");
+        const targetTy = loopVars.find((v) => v.name === s0.name).ty;
+        const rhsLean = renderVelvetExpr(s0.rhs, sc, targetTy);
+        const nextTuple = projectLoopTuple("s", { [s0.name]: rhsLean });
+        const p1 = `(fun (s : ${curSigma}) => pure ${nextTuple})`;
+        bodyProofLines.push(`  have ${pv1} : tsStmtSim ${inRel} ${inRel} ${emitStmtLean(s0)} ${p1} := by\n    apply ts_assign <;> ts_leaf`);
+        const restRes = genLoopBodyProof(rest, inRel, curScopeVars, extraCondExprs, yieldRel);
+        const pv = `hb_${++stepCounter}`;
+        bodyProofLines.push(`  have ${pv} := ts_seq_step (hnj := rfl) ${pv1} ${restRes.proofVar}`);
+        return { proofVar: pv, targetExpr: `(fun (s : ${curSigma}) => ${p1} s >>= ${restRes.targetExpr})` };
+      }
+
       if (s0.kind === "ite" && hasBreak([s0])) {
         // Possibly-breaking `if` followed by `rest` (e.g. `if (...) { ... break; }; i = i + 1;`)
         const sc = mkScopeFromS("s");
@@ -1114,7 +1129,7 @@ end Generated.${capName}
 const examples = process.argv.slice(2);
 const targets = examples.length > 0
   ? examples
-  : ["clamp", "linearSearch", "maxElement", "isSorted", "binarySearch"];
+  : ["clamp", "arraySum", "linearSearch", "maxElement", "isSorted", "binarySearch"];
 
 mkdirSync(outDir, { recursive: true });
 const imports = [];
@@ -1127,8 +1142,8 @@ for (const ex of targets) {
   console.log(`Generated ${path.relative(rootDir, outPath)}`);
 }
 
-// Also keep any stress-test validation modules present in Generated/
-for (const extra of ["ArrayContainsValid", "CountOddsValid", "NullishValid", "SwapValid"]) {
+// Also keep any additional validation modules present in Generated/
+for (const extra of ["ArrayContainsValid", "CountOddsValid", "NullishValid", "OptionReassignValid", "SwapValid"]) {
   if (existsSync(path.join(outDir, `${extra}.lean`)) && !imports.includes(`import Generated.${extra}`)) {
     imports.push(`import Generated.${extra}`);
   }

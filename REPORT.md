@@ -137,7 +137,7 @@ Beyond the 6 auto-generated core examples (`clamp`, `arraySum`, `linearSearch`, 
 Running `node tools/validate.mjs` regenerates certificates, checks all proofs in Lean 4, and audits `#print axioms` on every theorem:
 
 - **Lean 4 build:** **0 errors, 0 warnings, 0 `sorry`**, zero Mathlib dependency.
-- **Certified functions:** **18/18 LemmaScript functions** certified (`*_ts_sound`), each depending solely on Lean's standard kernel axioms `[propext, Classical.choice, Quot.sound]`.
+- **Certified functions:** **18/18 functions** certified (`*_ts_sound`) — **6 `live-gen`** regenerated from `$LEMMASCRIPT_DIR/examples/*.ts`, **9 `live-synced`** whose embedded Velvet definitions/types are verified verbatim against `$LEMMASCRIPT_DIR/examples/*.{def,types}.lean` (failing immediately on upstream drift), and **3 standalone `snapshot`** PR-regression modules (`switchEmptyArm`, `floorDiv`, `switchGuardedBreak`) — each depending solely on Lean's standard kernel axioms `[propext, Classical.choice, Quot.sound]`.
 - **Formal soundness refutations:** **6/6 unsound lowerings formally proven impossible (`¬ tsFuncSim`)** — all six in cases where Velvet's `prove_correct` (and for BUG-04, also `dafny verify`) **passes**:
   1. `countKeep_preFix_not_sim` — real pre-fix `_loopRet` bug found in `forContinue.def.lean` (BUG-01, PR #411 merged),
   2. `switchEmptyArm_preFix_not_sim` — real pre-fix dropped empty `switch` arm in `matchToIfChains` (BUG-02, PR #412 merged),

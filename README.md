@@ -1,5 +1,5 @@
 # lemmascript-validate
-Translation Validation for LemmaScript
+_Translation Validation for LemmaScript_
 
 [![CI](https://github.com/midspiral/lemmascript-validate/actions/workflows/ci.yml/badge.svg)](https://github.com/midspiral/lemmascript-validate/actions/workflows/ci.yml)
 

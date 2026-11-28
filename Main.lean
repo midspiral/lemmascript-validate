@@ -42,7 +42,7 @@ private def formatOutcome : Option ExecRes → String
   | some (.brk _) => "UNCAUGHT_BREAK"
 
 /-- CLI evaluator executing the *exact* `*AST` terms from `Generated/*Valid.lean`
-for differential testing against Node.js across all 9 validated modules. -/
+for differential testing against Node.js across all 15 validated modules. -/
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["clamp", xs, los, his] =>

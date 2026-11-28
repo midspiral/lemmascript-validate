@@ -4,6 +4,8 @@ Automated translation validation for [LemmaScript](../LemmaScript)'s Lean 4 ([Ve
 
 Removes LemmaScript's TypeScript lowering & Velvet code generator (`lsc`) from the trusted computing base by automatically generating Lean 4 forward-simulation proofs linking a deep-embedded TypeScript core AST (`TSCore`) directly to Velvet's verified `<fn>.spec` theorems.
 
+For a full walkthrough of the methodology, Lean 4 implementation, and generated proofs, see **[TUTORIAL.md](TUTORIAL.md)**.
+
 ## Architecture
 
 ```text

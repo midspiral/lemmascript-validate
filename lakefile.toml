@@ -1,0 +1,17 @@
+name = "lemmascript-validate"
+version = "0.1.0"
+defaultTargets = ["LemmaScriptValidate"]
+
+[[require]]
+name = "velvet"
+path = "../velvet"
+
+[[lean_lib]]
+name = "LemmaScriptValidate"
+
+[[lean_lib]]
+name = "Generated"
+
+[[lean_exe]]
+name = "tsc-eval"
+root = "Main"

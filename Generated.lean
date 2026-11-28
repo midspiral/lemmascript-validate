@@ -7,6 +7,8 @@ import Generated.BinarySearchValid
 import Generated.ArrayContainsValid
 import Generated.CountOddsValid
 import Generated.CountKeepValid
+import Generated.SwitchEmptyArmValid
+import Generated.FloorDivValid
 import Generated.NullishValid
 import Generated.OptionReassignValid
 import Generated.SwapValid

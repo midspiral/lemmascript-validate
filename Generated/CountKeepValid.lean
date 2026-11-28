@@ -11,8 +11,8 @@
      after the loop. On all-`keep` arrays (`#[⟨.keep⟩, ⟨.keep⟩]`), Velvet's
      `prove_correct` PROVES THE FALSE POSTCONDITION `res = 0` (while JS returns `2`!).
      `countKeep_preFix_not_sim` formally refutes the buggy lowering in Lean 4.
-  2. Post-fix (`countKeep` with `_loopReturned : Bool := false` + guarded post-loop
-     `if _loopReturned then return _loopRet else return count`):
+  2. Post-fix (`countKeep` with `_loopRet : Option Int := none` + guarded post-loop
+     `if h__loopRet : (_loopRet).isSome = true then ... else return count`):
      `countKeep_sim` + `countKeep_ts_sound` formally certify the fixed lowering
      against `TSCore`!
 -/
@@ -44,15 +44,14 @@ method countKeep (items : Array Item) returns (res : Int)
   do
     let mut count : Int := 0
     let mut i : Nat := 0
-    let mut _loopReturned : Bool := false
-    let mut _loopRet : Int := 0
+    let mut _loopRet : Option Int := none
     while i < items.size
       invariant invariant_1: (0 ≤ i : Prop)
       invariant invariant_2: (i ≤ items.size : Prop)
       invariant invariant_3: (0 ≤ count : Prop)
       invariant invariant_4: (count ≤ i : Prop)
-      invariant invariant_5: (_loopReturned → 0 ≤ _loopRet : Prop)
-      invariant invariant_6: (_loopReturned → _loopRet ≤ items.size : Prop)
+      invariant invariant_5: (∀ (_h0 : (_loopRet.isSome) = true), 0 ≤ ((_loopRet).get (by grind)) : Prop)
+      invariant invariant_6: (∀ (_h1 : (_loopRet.isSome) = true), ((_loopRet).get (by grind)) ≤ items.size : Prop)
       decreasing items.size - i
       done_with (true : Prop)
     do
@@ -60,13 +59,13 @@ method countKeep (items : Array Item) returns (res : Int)
         i := i + 1
         continue
       else if (items[i]!).kind = Kind.stop then
-        _loopRet := count
-        _loopReturned := true
+        _loopRet := some count
         break
       count := count + 1
       i := i + 1
-    if _loopReturned then
-      return _loopRet
+    if h__loopRet : (_loopRet).isSome = true then
+      let _loopRet_val := (_loopRet).get h__loopRet
+      return _loopRet_val
     else
       return count
 
@@ -131,9 +130,9 @@ private theorem countKeepBody_noBrk (st st' : State) : ¬ StmtEval countKeepBody
   · cases hne
   · cases hne
 
-/-! ## 3. Translation Validation Certificate (Fixed `_loopReturned` Lowering) -/
+/-! ## 3. Translation Validation Certificate (Fixed `Option Int` Lowering) -/
 
-abbrev LoopState := Int × Nat × Bool × Int
+abbrev LoopState := Int × Nat × Option Int
 
 abbrev R_in (items : Array Item) (st : State) (_ : Unit) : Prop :=
   st.env.get? "items" = some (.arrRef 0) ∧
@@ -145,24 +144,24 @@ abbrev R_inv (items : Array Item) (st : State) (s : LoopState) : Prop :=
   st.env.get? "count" = some (.int s.1) ∧
   st.env.get? "i" = some (.int ↑s.2.1) ∧
   s.2.1 ≤ items.size ∧
-  s.2.2.1 = false
+  s.2.2 = none
 
-/-- Post-loop relation: either normal loop exit (`_loopReturned = false`, fallthrough `count`)
-or early `return` from inside the loop (`_loopReturned = true`, saved `_loopRet`). -/
+/-- Post-loop relation: either normal loop exit (`_loopRet = none`, fallthrough `count`)
+or early `return` from inside the loop (`_loopRet = some v`). -/
 def R_afterLoop (st_or_ret : State ⊕ (Val × Heap)) (s : LoopState) : Prop :=
   match st_or_ret with
-  | .inl st => s.2.2.1 = false ∧ st.env.get? "count" = some (.int s.1)
-  | .inr vh => s.2.2.1 = true ∧ vh.1 = .int s.2.2.2
+  | .inl st => s.2.2 = none ∧ st.env.get? "count" = some (.int s.1)
+  | .inr vh => ∃ v, s.2.2 = some v ∧ vh.1 = .int v
 
 private def countKeepTargetStep (items : Array Item) (_ : Unit) (s : LoopState) :
     Option (ForInStep LoopState) :=
   if s.2.1 < items.size then
     if (items[s.2.1]!).kind = Kind.skip then
-      pure (.yield (s.1, s.2.1 + 1, s.2.2.1, s.2.2.2))
+      pure (.yield (s.1, s.2.1 + 1, s.2.2))
     else if (items[s.2.1]!).kind = Kind.stop then
-      pure (.done (s.1, s.2.1, true, s.1))
+      pure (.done (s.1, s.2.1, some s.1))
     else
-      pure (.yield (s.1 + 1, s.2.1 + 1, s.2.2.1, s.2.2.2))
+      pure (.yield (s.1 + 1, s.2.1 + 1, s.2.2))
   else
     pure (.done s)
 
@@ -197,7 +196,7 @@ theorem countKeep_sim (items : Array Item) :
   have hstep : Sim (R_inv items) (R_step items)
       (fun st res => match res with | .inl st' => StepYield st st' | .inr out => StepDone st out)
       StepFail (countKeepTargetStep items ()) := by
-    intro st ⟨cnt, i, retFlag, retVal⟩ ⟨hitems, hheap, hcnt, hi, hle, hflag⟩
+    intro st ⟨cnt, i, retOpt⟩ ⟨hitems, hheap, hcnt, hi, hle, hopt⟩
     have hcond_ev : evalExpr st countKeepCond = some (.bool (decide (i < items.size))) := by
       have ha : evalExpr st (.var "items") = some (.arrRef 0) := hitems
       have hlen : evalExpr st (.arrLen (.var "items")) = some (.int ↑(encodeItems items).size) :=
@@ -256,8 +255,8 @@ theorem countKeep_sim (items : Array Item) :
             · cases hbody_only _ hc
             · cases hbody_only _ hcl
               cases hupd_only _ hu
-              refine ⟨.yield (cnt, i + 1, retFlag, retVal), rfl, ?_⟩
-              exact ⟨by simp [hitems], hheap, by simp [hcnt], by simp, by dsimp only; omega, hflag⟩
+              refine ⟨.yield (cnt, i + 1, retOpt), rfl, ?_⟩
+              exact ⟨by simp [hitems], hheap, by simp [hcnt], by simp, by dsimp only; omega, hopt⟩
           · dsimp only [StepDone] at hsucc; rw [hcond_ev] at hsucc; cases hsucc.1
           · rcases hsucc with ⟨_, env', hret⟩
             cases hbody_only _ hret
@@ -307,7 +306,7 @@ theorem countKeep_sim (items : Array Item) :
           · dsimp only [StepDone] at hsucc; rw [hcond_ev] at hsucc; cases hsucc.1
           · rcases hsucc with ⟨_, env', hret⟩
             have hEq := hbody_only _ hret
-            exact ⟨.done (cnt, i, true, cnt), rfl, ⟨rfl, (ExecRes.ret.inj hEq).1⟩⟩
+            exact ⟨.done (cnt, i, some cnt), rfl, ⟨cnt, rfl, (ExecRes.ret.inj hEq).1⟩⟩
         · intro hfail
           rcases hfail with hnb | ⟨_, (hbf | ⟨_, hc | hcl, _⟩) | ⟨_, hbrk⟩⟩
           · exact False.elim (hnb true hcond_ev)
@@ -367,8 +366,8 @@ theorem countKeep_sim (items : Array Item) :
           · rcases hsucc with ⟨_, st_m, hc | hcl, hu⟩
             · cases hbody_only _ hc
               cases hupd_only _ hu
-              refine ⟨.yield (cnt + 1, i + 1, retFlag, retVal), rfl, ?_⟩
-              exact ⟨by simp [st1, hitems], hheap, by simp [st1], by simp, by dsimp only; omega, hflag⟩
+              refine ⟨.yield (cnt + 1, i + 1, retOpt), rfl, ?_⟩
+              exact ⟨by simp [st1, hitems], hheap, by simp [st1], by simp, by dsimp only; omega, hopt⟩
             · cases hbody_only _ hcl
           · dsimp only [StepDone] at hsucc; rw [hcond_ev] at hsucc; cases hsucc.1
           · rcases hsucc with ⟨_, env', hret⟩
@@ -391,7 +390,7 @@ theorem countKeep_sim (items : Array Item) :
       · rintro (st' | (st' | vh)) hsucc
         · dsimp only [StepYield] at hsucc; rw [hcond_ev] at hsucc; cases hsucc.1
         · rcases hsucc with ⟨_, heq⟩; rw [heq]
-          exact ⟨.done (cnt, i, retFlag, retVal), rfl, ⟨hflag, hcnt⟩⟩
+          exact ⟨.done (cnt, i, retOpt), rfl, ⟨hopt, hcnt⟩⟩
         · dsimp only [StepDone] at hsucc; rw [hcond_ev] at hsucc; cases hsucc.1
       · intro hfail
         rcases hfail with hnb | ⟨ht, _⟩
@@ -636,13 +635,13 @@ theorem countKeep_sim (items : Array Item) :
               exact haux (n + 1) st h))
     intro st s hrel
     exact hwl (.inl st) s hrel
-  -- Compose `count := 0`, `i := 0`, `while`, and `if _loopReturned then return _loopRet else return count`
+  -- Compose `count := 0`, `i := 0`, `while`, and `if h : _loopRet.isSome = true then return _loopRet.get h else return count`
   intro st₀ _ hrel₀
   let st1 := st₀.setEnv "count" (.int 0)
   let st2 := st1.setEnv "i" (.int 0)
-  have hrel2 : R_inv items st2 (0, 0, false, 0) :=
+  have hrel2 : R_inv items st2 (0, 0, none) :=
     ⟨by simp [st2, st1, hrel₀.1], hrel₀.2, by simp [st2, st1], by simp [st2], Nat.zero_le _, rfl⟩
-  have ⟨hls, hlf⟩ := hloop st2 (0, 0, false, 0) hrel2
+  have ⟨hls, hlf⟩ := hloop st2 (0, 0, none) hrel2
   have hcount_init : ∀ r, StmtEval (.letDecl "count" (.intLit 0)) st₀ r → r = .cont st1 := by
     intro r hr; rcases stmtEval_letDecl_iff.mp hr with ⟨v, hv, heq⟩ | ⟨hnone, _⟩
     · cases Option.some.inj hv; exact heq
@@ -652,13 +651,13 @@ theorem countKeep_sim (items : Array Item) :
     · cases Option.some.inj hv; exact heq
     · simp [evalExpr] at hnone
   have htarget_eq : countKeep items =
-      (Loop.Gadget.whileLoopTotal (0, 0, false, 0) (countKeepTargetStep items)
+      (Loop.Gadget.whileLoopTotal (0, 0, (none : Option Int)) (countKeepTargetStep items)
         (fun _ => True) (fun _ => True) (fun _ => ⟨`m, none, 0⟩) >>= fun s =>
-        if s.2.2.1 then pure s.2.2.2 else pure s.1) := by
+        if h : s.2.2.isSome = true then pure (s.2.2.get h) else pure s.1) := by
     unfold countKeep Loop.Gadget.whileLoopTotal
     simp only [bind, Option.bind, pure]
-    apply congrArg (fun f => Option.bind (forIn Lean.Loop.mk (0, 0, false, 0) f) _)
-    funext _ ⟨cnt, i, rf, rv⟩
+    apply congrArg (fun f => Option.bind (forIn Lean.Loop.mk (0, 0, (none : Option Int)) f) _)
+    funext _ ⟨cnt, i, ro⟩
     unfold countKeepTargetStep
     by_cases hlt : i < items.size
     · simp only [hlt, ↓reduceIte]
@@ -682,12 +681,12 @@ theorem countKeep_sim (items : Array Item) :
           | some r_i =>
             simp only [hi_ev] at hf
             cases hi_init _ ⟨f', hi_ev⟩
-            rcases hls (.inl st_b) ⟨f', hf⟩ with ⟨s_end, hwl_eq, hflag_f, hcnt_end⟩
+            rcases hls (.inl st_b) ⟨f', hf⟩ with ⟨s_end, hwl_eq, hopt_none, hcnt_end⟩
             rcases stmtEval_ret_iff.mp hret2 with ⟨v'', hv'', heq2⟩ | ⟨_, hne⟩
             · rw [evalExpr_var, hcnt_end] at hv''
               cases Option.some.inj hv''
               cases heq2
-              exact ⟨s_end.1, by simp [hwl_eq, hflag_f], rfl⟩
+              exact ⟨s_end.1, by simp [hwl_eq, hopt_none], rfl⟩
             · cases hne
       · cases hne
       · cases hne
@@ -702,8 +701,8 @@ theorem countKeep_sim (items : Array Item) :
           | some r_i =>
             simp only [hi_ev] at hf
             cases hi_init _ ⟨f', hi_ev⟩
-            rcases hls (.inr (v, h')) ⟨f', ⟨env', hf⟩⟩ with ⟨s_end, hwl_eq, hflag_t, hrv⟩
-            exact ⟨s_end.2.2.2, by simp [hwl_eq, hflag_t], hrv⟩
+            rcases hls (.inr (v, h')) ⟨f', ⟨env', hf⟩⟩ with ⟨s_end, hwl_eq, rv, hopt_some, hrv⟩
+            exact ⟨rv, by simp [hwl_eq, hopt_some], hrv⟩
       · cases hne
     · cases hcount_init _ h1
     · cases hcount_init _ h1

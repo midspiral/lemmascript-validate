@@ -1143,7 +1143,7 @@ for (const ex of targets) {
 }
 
 // Also keep any additional validation modules present in Generated/
-for (const extra of ["ArrayContainsValid", "CountOddsValid", "CountKeepValid", "NullishValid", "OptionReassignValid", "SwapValid"]) {
+for (const extra of ["ArrayContainsValid", "CountOddsValid", "CountKeepValid", "SwitchEmptyArmValid", "FloorDivValid", "NullishValid", "OptionReassignValid", "SwapValid"]) {
   if (existsSync(path.join(outDir, `${extra}.lean`)) && !imports.includes(`import Generated.${extra}`)) {
     imports.push(`import Generated.${extra}`);
   }

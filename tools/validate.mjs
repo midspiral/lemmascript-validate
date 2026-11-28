@@ -29,6 +29,8 @@ const certifiedTheorems = [
   { mod: "ArrayContains", fn: "arrayContains", thm: "Generated.ArrayContains.arrayContains_ts_sound", kind: "for..of" },
   { mod: "CountOdds", fn: "countOdds", thm: "Generated.CountOdds.countOdds_ts_sound", kind: "for+continue" },
   { mod: "CountKeep", fn: "countKeep", thm: "Generated.CountKeep.countKeep_ts_sound", kind: "loop-ret fix" },
+  { mod: "SwitchEmptyArm", fn: "switchEmptyArm", thm: "Generated.SwitchEmptyArm.switchEmptyArm_ts_sound", kind: "switch fix" },
+  { mod: "FloorDiv", fn: "floorDiv", thm: "Generated.FloorDiv.floorDiv_ts_sound", kind: "fdiv fix" },
   { mod: "Nullish", fn: "classifyNullish", thm: "Generated.Nullish.classifyNullish_ts_sound", kind: "nullish/pure" },
   { mod: "Nullish", fn: "defaultNullish", thm: "Generated.Nullish.defaultNullish_ts_sound", kind: "nullish ??" },
   { mod: "Nullish", fn: "incrementNullish", thm: "Generated.Nullish.incrementNullish_ts_sound", kind: "narrowing" },
@@ -38,7 +40,9 @@ const certifiedTheorems = [
 ];
 
 const negativeTheorems = [
-  { label: "REAL BUG FOUND: `countKeep` pre-fix stale `_loopRet` (Velvet passed, returns 0 vs JS 2!)", thm: "Generated.CountKeep.countKeep_preFix_not_sim" },
+  { label: "REAL BUG #1 FOUND: `countKeep` pre-fix stale `_loopRet` (Velvet passed, returns 0 vs JS 2!)", thm: "Generated.CountKeep.countKeep_preFix_not_sim" },
+  { label: "REAL BUG #2 FOUND: `switchEmptyArm` pre-fix dropped empty case (Velvet passed, returns 1 vs JS 0!)", thm: "Generated.SwitchEmptyArm.switchEmptyArm_preFix_not_sim" },
+  { label: "REAL BUG #3 FOUND: `floorDiv` pre-fix `Int.ediv` (Velvet passed `7/-2 = -3` vs JS `-4`!)", thm: "Generated.FloorDiv.floorDiv_preFix_not_sim" },
   { label: "PR #408 pre-fix stale `someMatch` binder (Velvet proves false `res = 1`)", thm: "Generated.OptionReassign.reassignInIf_prePR408_not_sim" },
   { label: "Live-alias array mutation (Velvet proves pure `swap`)", thm: "Generated.Swap.liveAliasSwap_not_sim" },
 ];

@@ -197,7 +197,7 @@ for (const v of [undefined, 0, 1, -5, 42]) {
   check(`reassignAfterEarlyReturn(${arg})`, fns.reassignAfterEarlyReturn(v), ["reassignAfterEarlyReturn", arg]);
 }
 
-// 7b. countKeep (50 cases — REAL BUG FIX: for + switch + continue + early return + fallthrough)
+// 7b. countKeep (50 cases — REAL BUG #1 FIX: for + switch + continue + early return + fallthrough)
 const kinds = ["keep", "skip", "stop"];
 for (let i = 0; i < 50; i++) {
   const len = randInt(0, 15);
@@ -206,5 +206,16 @@ for (let i = 0; i < 50; i++) {
   check(`countKeep([${codes}])`, fns.countKeep(items), ["countKeep", codes.join(",")]);
 }
 
-console.log(`Differential testing (15 validated functions + liveAliasSwap): ${passed} passed, ${failed} failed.`);
+// 7c. switchEmptyArm (3 cases — REAL BUG #2 FIX: empty switch case before non-empty default)
+for (const [tag, code] of [["a", 0], ["b", 1], ["c", 2]]) {
+  const jsRes = (() => { let x = 0; switch (tag) { case "a": break; default: x = 1; break; } return x; })();
+  check(`switchEmptyArm("${tag}")`, jsRes, ["switchEmptyArm", `${code}`]);
+}
+
+// 7d. floorDiv (12 cases across all 4 sign quadrants — REAL BUG #3 FIX: Math.floor(a / b) → Int.fdiv)
+for (const [a, b] of [[7, 2], [-7, 2], [7, -2], [-7, -2], [6, -2], [-6, -2], [0, -2], [1, -3], [-1, -3], [15, -4], [-15, 4], [-15, -4]]) {
+  check(`floorDiv(${a},${b})`, Math.floor(a / b), ["floorDiv", `${a}`, `${b}`]);
+}
+
+console.log(`Differential testing (17 validated functions + liveAliasSwap): ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

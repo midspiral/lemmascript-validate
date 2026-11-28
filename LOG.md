@@ -8,9 +8,9 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
 |---|---|---|---|---|---|---|
 | **BUG-01** | `eliminateReturnInLoops` (`tools/src/transform.ts`) | Lean | Pre-loop snapshot of fallthrough `return` loses loop updates and swallows post-loop statements (`countKeep([keep, keep])`: JS `2`, Lean `0`) | [`CountKeepValid.lean`](Generated/CountKeepValid.lean) (`countKeep_preFix_not_sim`) | [midspiral/LemmaScript#411](https://github.com/midspiral/LemmaScript/pull/411) | **Merged** (`ea8c58a`) |
 | **BUG-02** | `matchToIfChains` (`tools/src/transform.ts:2267`) & `lean-emit.ts` | Lean | Empty `case` arm (`armBody.length === 0`) is skipped and falls into non-empty `default:` / final exhaustive arm (`switchEmptyArm("a")`: JS `0`, Lean `1`) | [`SwitchEmptyArmValid.lean`](Generated/SwitchEmptyArmValid.lean) (`switchEmptyArm_preFix_not_sim`) | [midspiral/LemmaScript#412](https://github.com/midspiral/LemmaScript/pull/412) | **Merged** (`80c2051`) |
-| **BUG-03** | `Math.floor(a / b)` (`tools/src/transform.ts:1354-1378` & `lean-emit.ts:530`) | Lean | Lowers to Lean `/` (`Int.ediv`, Euclidean) instead of `Int.fdiv` (floor): `Math.floor(7 / -2)` is `-4` in JS vs `-3` in Lean | [`FloorDivValid.lean`](Generated/FloorDivValid.lean) (`floorDiv_preFix_not_sim`) | `origin/fix-floor-div` pushed (ready for PR) | Pushed, certified & refuted |
-| **BUG-04** | `extract.ts:1878-1928` (`switch` guarded `break` elimination) | **Dafny & Lean** | `stripExitBreaks` only stripped top-level `break` in a `switch` clause; a guarded `if (flag) break;` inside a loop survived into `match`/`if` and broke out of the **enclosing `while` loop** (`switchGuardedBreak("a", true)`: JS `2`, Dafny & Velvet both proved `0`!) | [`SwitchGuardedBreakValid.lean`](Generated/SwitchGuardedBreakValid.lean) (`switchGuardedBreak_preFix_not_sim`) + `dafny verify` | `fix-switch-guarded-break` branch (ready for PR) | Fixed locally, certified & refuted |
-| **BUG-05** | `matchToIfChains` (`tools/src/transform.ts:2297`, `ir.ts:98`) | Lean | Inferred union decl from first constructor name (`declWithVariant`) instead of scrutinee's resolved type; when two unions `A` and `B` share a variant `"skip"`, emits `t = A.skip` for `t : B` (flagged in PR #412 review) | N/A (ill-typed Lean) | `fix-match-union-type` branch (`69aff17`, ready for PR) | Fixed locally |
+| **BUG-03** | `Math.floor(a / b)` (`tools/src/transform.ts:1354-1378` & `lean-emit.ts:509`) | Lean | Lowers to Lean `/` (`Int.ediv`, Euclidean) instead of `Int.fdiv` (floor): `Math.floor(7 / -2)` is `-4` in JS vs `-3` in Lean | [`FloorDivValid.lean`](Generated/FloorDivValid.lean) (`floorDiv_preFix_not_sim`) | [midspiral/LemmaScript#413](https://github.com/midspiral/LemmaScript/pull/413) | PR open (review addressed at `2eea33c`) |
+| **BUG-04** | `extract.ts:1878-1990` (`switch` guarded `break` elimination) | **Dafny & Lean** | `stripExitBreaks` only stripped top-level `break` in a `switch` clause; a guarded `if (flag) break;` inside a loop survived into `match`/`if` and broke out of the **enclosing `while` loop** (`switchGuardedBreak("a", true)`: JS `2`, Dafny & Velvet both proved `0`!) | [`SwitchGuardedBreakValid.lean`](Generated/SwitchGuardedBreakValid.lean) (`switchGuardedBreak_preFix_not_sim`) + `dafny verify` | [midspiral/LemmaScript#414](https://github.com/midspiral/LemmaScript/pull/414) | PR open (linear break-flag fallback added) |
+| **BUG-05** | `matchToIfChains` (`tools/src/transform.ts:2297`, `ir.ts:98`) | Lean | Inferred union decl from first constructor name (`declWithVariant`) instead of scrutinee's resolved type; when two unions `A` and `B` share a variant `"skip"`, emits `t = A.skip` for `t : B` (flagged in PR #412 review) | N/A (ill-typed Lean) | `origin/fix-match-union-type` pushed (`69aff17`, ready for PR) | Pushed |
 
 > **Historical / already-fixed bugs also modeled in `lemmascript-validate`:**
 > - **Stale narrowed `someMatch` binder on reassignment** ([midspiral/LemmaScript#408](https://github.com/midspiral/LemmaScript/pull/408), merged upstream before this effort): pre-fix `reassignInIf` formally refuted by `reassignInIf_prePR408_not_sim` and post-fix certified by `reassignInIf_sim` in [`OptionReassignValid.lean`](Generated/OptionReassignValid.lean).
@@ -78,9 +78,9 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
 
 ## BUG-03: `Math.floor(a / b)` lowers to Euclidean `/` (`Int.ediv`) instead of `Int.fdiv`
 
-- **Location:** `LemmaScript/tools/src/transform.ts:1354-1378` & `LemmaScript/tools/src/lean-emit.ts:530`.
+- **Location:** `LemmaScript/tools/src/transform.ts:1354-1378` & `LemmaScript/tools/src/lean-emit.ts:509`.
 - **Backend:** Lean (Velvet).
-- **Upstream PR:** Local branch `fix-floor-div` (ready for PR).
+- **Upstream PR:** [midspiral/LemmaScript#413](https://github.com/midspiral/LemmaScript/pull/413) (`fix-floor-div` branch).
 - **What went wrong:**
   - The comment in `transform.ts` assumed Lean's `Int` `/` operator is floor division (`native Int/Nat / floors on Lean`), and emitted `{ kind: "binop", op: "/", left: l, right: r }`.
   - In Lean 4, `Int.div` (`/`) is **Euclidean division** (`Int.ediv`, where the remainder is always non-negative `0 ≤ r < |b|`), which differs from floor division (`Int.fdiv`) whenever the divisor `b` is negative and `b ∤ a`.
@@ -102,12 +102,12 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
 
 - **Location:** `LemmaScript/tools/src/extract.ts:1887` (`Node.isSwitchStatement` → `stripExitBreaks`).
 - **Backend:** **Both Dafny and Lean.**
-- **Upstream PR:** *Not yet opened.*
+- **Upstream PR:** [midspiral/LemmaScript#414](https://github.com/midspiral/LemmaScript/pull/414) (`fix-switch-guarded-break` branch, updated at `06e656b`).
 - **What went wrong:**
-  - `extract.ts:1887` strips switch exit `break`s via `b.filter(st => st.kind !== "break")`, which only removes *top-level* `break` statements in a clause.
-  - A nested `break` inside an `if` branch (`if (flag) break;`) is left intact in the `switch` → `match` arm.
+  - `extract.ts:1887` stripped switch exit `break`s via `b.filter(st => st.kind !== "break")`, which only removes *top-level* `break` statements in a clause.
+  - A nested `break` inside an `if` branch (`if (flag) break;`) was left intact in the `switch` → `match` arm.
   - In Dafny (and Lean), `match` is not a `break` target, so the surviving `break` **escapes to the enclosing `while` / `for` loop**, silently changing control flow!
-- **Minimal counterexample (confirmed via `dafny verify`):**
+- **Minimal counterexample (confirmed via BOTH `dafny verify` and Velvet):**
   ```ts
   type Tag = "a" | "b";
   export function switchGuardedBreak(t: Tag, flag: boolean): number {
@@ -135,4 +135,23 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
   ```
   - **JavaScript:** `switchGuardedBreak("a", true) === 2`.
   - **Dafny:** `dafny verify` reports `1 verified, 0 errors` on the false postcondition `t == a && flag ==> res == 0`!
-- **Planned fix:** Eliminate switch-targeted `break`s inside `if` branches within each clause (e.g. rewrite `if (c) { ...; break; } rest` to `if (c) { ... } else { rest }`, stopping at nested loops/switches) — or reject irreducible nested switch `break`s rather than silently miscompiling them into loop breaks.
+  - **Velvet (Lean):** `prove_correct` certifies the same false postcondition.
+- **Formal refutation & certification:**
+  - Refutation: `Generated.SwitchGuardedBreak.switchGuardedBreak_preFix_not_sim` in [`Generated/SwitchGuardedBreakValid.lean`](Generated/SwitchGuardedBreakValid.lean).
+  - Certification of fix: `Generated.SwitchGuardedBreak.switchGuardedBreak_sim` + `switchGuardedBreak_ts_sound` in [`Generated/SwitchGuardedBreakValid.lean`](Generated/SwitchGuardedBreakValid.lean).
+- **Fix (`fix-switch-guarded-break`):**
+  - Replace `stripExitBreaks` in `extract.ts` with `eliminateSwitchBreaks`, which rewrites switch-targeted `break`s inside `if`/`else` branches into structured `if/else` (chaining clause fallthrough continuations accurately and stopping at nested loops/switches).
+  - Add regression tests for both Dafny (`dafny verify` positive + negative) and Lean in `tools/tests/switch-guarded-break.test.ts`.
+
+---
+
+## BUG-05: `matchToIfChains` guesses union declaration from first constructor name
+
+- **Location:** `LemmaScript/tools/src/transform.ts:2297` (`matchToIfChains`) & `tools/src/ir.ts:98` (`Stmt` `"match"`).
+- **Backend:** Lean (Velvet).
+- **Upstream PR:** Local branch `fix-match-union-type` (`69aff17`, ready for PR; flagged in [PR #412](https://github.com/midspiral/LemmaScript/pull/412) merge review).
+- **What went wrong:**
+  - `matchToIfChains` looked up the union declaration via `declWithVariant(_typeDecls, firstCtor)`. When two unions `A` and `B` share a variant name (e.g. `"skip"`), a `switch` on `t : B` could emit `if t = A.skip`, producing ill-typed Lean.
+- **Fix (`fix-match-union-type`):**
+  - Record `unionType?: string` on statement `match` nodes in `ir.ts`, populated from the scrutinee's resolved union type in `emitMatchStmt` and `emitSwitchStmt`, and resolve `declOf(_typeDecls, tyBaseName(s.unionType))` in `matchToIfChains`.
+  - Add regression tests for shared string unions and shared discriminated unions in `tools/tests/match-union-type-lean.test.ts`.

@@ -69,15 +69,15 @@ if (audit.status !== 0) {
 
 const allowedAxioms = new Set(["propext", "Classical.choice", "Quot.sound"]);
 const axiomMap = new Map();
-for (const line of audit.stdout.split("\n")) {
-  const m = line.match(/^'([^']+)' depends on axioms: \[(.*)\]$/);
-  if (m) {
-    const axioms = m[2].split(",").map((s) => s.trim()).filter(Boolean);
-    axiomMap.set(m[1], axioms);
-    const bad = axioms.filter((a) => !allowedAxioms.has(a));
-    if (bad.length > 0) {
-      throw new Error(`Disallowed axiom(s) in ${m[1]}: ${bad.join(", ")}`);
-    }
+for (const mNone of audit.stdout.matchAll(/'([^']+)' does not depend on any axioms/g)) {
+  axiomMap.set(mNone[1], []);
+}
+for (const m of audit.stdout.matchAll(/'([^']+)' depends on axioms: \[([^\]]*)\]/g)) {
+  const axioms = m[2].split(",").map((s) => s.trim()).filter(Boolean);
+  axiomMap.set(m[1], axioms);
+  const bad = axioms.filter((a) => !allowedAxioms.has(a));
+  if (bad.length > 0) {
+    throw new Error(`Disallowed axiom(s) in ${m[1]}: ${bad.join(", ")}`);
   }
 }
 

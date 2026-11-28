@@ -291,7 +291,7 @@ theorem switchGuardedBreak_sim (t : Tag) (flag : Bool) :
           rcases hfail with hnb | ⟨ht_c, _⟩
           · exact False.elim (hnb false hcond)
           · rw [hcond] at ht_c; cases ht_c
-    exact Sim.whileLoopTotal
+    have hwl := Sim.whileLoopTotal
       (R_inv := R_inv t flag) (R_done := R_inv t flag)
       (StepYield := fun st st' => evalExpr st (.binop .lt (.var "i") (.intLit 2)) = some (.bool true) ∧ StmtCont body st st')
       (StepDone := fun st st' => evalExpr st (.binop .lt (.var "i") (.intLit 2)) = some (.bool false) ∧ st' = st)
@@ -454,6 +454,16 @@ theorem switchGuardedBreak_sim (t : Tag) (flag : Bool) :
                   | brk st1 => exact Or.inl (Or.inr ⟨rfl, Or.inr (Or.inr (Or.inr ⟨st1, ⟨n, hb⟩⟩))⟩)
                   | ret v1 st1 => exact Or.inl (Or.inr ⟨rfl, Or.inr (Or.inl ⟨v1, st1, ⟨n, hb⟩⟩)⟩)
                   | fail => simp at h)
+    intro st s hrel
+    have ⟨hs, hf⟩ := hwl st s hrel
+    refine ⟨hs, ?_⟩
+    intro hfail
+    apply hf
+    rcases hfail with ⟨n, h1⟩ | ⟨v, st', n, h2⟩ | ⟨st', n, h3⟩ | ⟨st', n, h4⟩
+    · exact ⟨n, Or.inl h1⟩
+    · exact ⟨n, Or.inr (Or.inl ⟨v, st', h2⟩)⟩
+    · exact ⟨n, Or.inr (Or.inr (Or.inl ⟨st', h3⟩))⟩
+    · exact ⟨n, Or.inr (Or.inr (Or.inr ⟨st', h4⟩))⟩
   intro st₀ _ ⟨ht₀, hfl₀⟩
   let st1 := st₀.setEnv "count" (.int 0)
   let st2 := st1.setEnv "i" (.int 0)

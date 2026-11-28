@@ -440,11 +440,11 @@ function tsTypeToLean(tsType, isNat = false) {
   throw new Error(`Unsupported TS type: ${tsType}`);
 }
 
-function valWrap(leanExpr, leanType) {
+function valWrap(leanExpr, leanType, arrLoc = 0) {
   if (leanType === "Int") return `.int ${leanExpr}`;
   if (leanType === "Nat") return `.int ↑${leanExpr}`;
   if (leanType === "Bool") return `.bool ${leanExpr}`;
-  if (leanType === "Array Int") return `.arr ${leanExpr}`;
+  if (leanType === "Array Int") return `.arrRef ${arrLoc}`;
   throw new Error(`Unsupported Lean type: ${leanType}`);
 }
 
@@ -650,13 +650,25 @@ theorem sorted_mono (arr : Array Int) (hs : Pure.sorted arr = true) (i j : Nat)
   }
 
   const capName = exampleName[0].toUpperCase() + exampleName.slice(1);
-  const paramSpecs = fn.params.map((p) => ({
-    name: p.name,
-    ty: tsTypeToLean(p.tsType, fnHints.natVars.has(p.name)),
-  }));
+  let nextArrLoc = 0;
+  const paramSpecs = fn.params.map((p) => {
+    const ty = tsTypeToLean(p.tsType, fnHints.natVars.has(p.name));
+    const arrLoc = ty === "Array Int" ? nextArrLoc++ : null;
+    return { name: p.name, ty, arrLoc };
+  });
   const paramDeclStr = paramSpecs.map((p) => `(${p.name} : ${p.ty})`).join(" ");
   const paramArgStr = paramSpecs.map((p) => p.name).join(" ");
   const retLeanTy = tsTypeToLean(fn.retType);
+  const paramRelClauses = (stVar) => {
+    const out = [];
+    for (const p of paramSpecs) {
+      out.push(`${stVar}.env.get? "${p.name}" = some (${valWrap(p.name, p.ty, p.arrLoc)})`);
+      if (p.ty === "Array Int") {
+        out.push(`${stVar}.heap[${p.arrLoc}]? = some ${p.name}`);
+      }
+    }
+    return out;
+  };
 
   // Extract Velvet method requires/ensures count & expressions directly from defSrc
   const methodBlockMatch = defSrc.match(new RegExp(`method\\s+${fn.name}\\b[\\s\\S]*?\\n\\s*do\\b`));
@@ -715,17 +727,14 @@ theorem sorted_mono (arr : Array Int) (hs : Pure.sorted arr = true) (i j : Nat)
 
     const mkStateRelDef = (relName, varsList, extraBounds, sigmaTy) => {
       const sc = { ...paramScope };
-      const clauses = [];
-      for (const p of paramSpecs) {
-        clauses.push(`env.get? "${p.name}" = some (${valWrap(p.name, p.ty)})`);
-      }
+      const clauses = [...paramRelClauses("st")];
       varsList.forEach((v, idx) => {
         const expr = sigmaTy === "Unit" ? v.valExpr : mkTupleProj("s", idx, varsList.length);
         sc[v.name] = { expr, ty: v.ty };
-        clauses.push(`env.get? "${v.name}" = some (${valWrap(expr, v.ty)})`);
+        clauses.push(`st.env.get? "${v.name}" = some (${valWrap(expr, v.ty)})`);
       });
       for (const b of extraBounds) clauses.push(b);
-      return `abbrev ${relName} ${paramDeclStr} (env : Env) (${sigmaTy === "Unit" ? "_" : "s"} : ${sigmaTy}) : Prop :=\n  ${clauses.join(" ∧\n  ")}`;
+      return `abbrev ${relName} ${paramDeclStr} (st : State) (${sigmaTy === "Unit" ? "_" : "s"} : ${sigmaTy}) : Prop :=\n  ${clauses.join(" ∧\n  ")}`;
     };
 
     // Build pre-loop state relations R_in, R_pre_1, ..., R_loop
@@ -813,8 +822,8 @@ theorem sorted_mono (arr : Array Int) (hs : Pure.sorted arr = true) (i j : Nat)
           const sc = mkScopeFromS("s");
           const condLean = renderVelvetExpr(s.cond, sc, "Bool");
           condSplits.push(condLean);
-          const thnRel = `(fun env (s : ${curSigma}) => ${inRel} env s ∧ ${condLean})`;
-          const elsRel = `(fun env (s : ${curSigma}) => ${inRel} env s ∧ ¬ ${condLean})`;
+          const thnRel = `(fun st (s : ${curSigma}) => ${inRel} st s ∧ ${condLean})`;
+          const elsRel = `(fun st (s : ${curSigma}) => ${inRel} st s ∧ ¬ ${condLean})`;
           const thnRes = genLoopBodyProof(s.thn, thnRel, curScopeVars, [...extraCondExprs, condLean], yieldRel);
           const elsRes = genLoopBodyProof(s.els, elsRel, curScopeVars, [...extraCondExprs, `¬ ${condLean}`], yieldRel);
           const pv = `hb_${++stepCounter}`;
@@ -843,10 +852,10 @@ theorem sorted_mono (arr : Array Int) (hs : Pure.sorted arr = true) (i j : Nat)
         const prefixTuple = mkTupleExpr(curScopeVars.map((_, i) => mkTupleProj("s", i, nextVars.length)));
         const newProj = mkTupleProj("s", nextVars.length - 1, nextVars.length);
         const initInNext = renderVelvetExpr(s0.init, nextSc, ty);
-        bodyProofLines.push(`  let ${nextRelName} (env : Env) (s : ${nextSigma}) : Prop :=\n    (∃ env₀, ${inRel} env₀ ${prefixTuple}) ∧\n    ${paramSpecs.map((p) => `env.get? "${p.name}" = some (${valWrap(p.name, p.ty)})`).join(" ∧ ")} ∧\n    ${nextVars.map((v, idx) => `env.get? "${v.name}" = some (${valWrap(mkTupleProj("s", idx, nextVars.length), v.ty)})`).join(" ∧ ")} ∧\n    ${newProj} = ${initInNext}`);
+        bodyProofLines.push(`  let ${nextRelName} (st : State) (s : ${nextSigma}) : Prop :=\n    (∃ st₀, ${inRel} st₀ ${prefixTuple}) ∧\n    ${paramRelClauses("st").join(" ∧ ")} ∧\n    ${nextVars.map((v, idx) => `st.env.get? "${v.name}" = some (${valWrap(mkTupleProj("s", idx, nextVars.length), v.ty)})`).join(" ∧ ")} ∧\n    ${newProj} = ${initInNext}`);
         const pv1 = `hb_${++stepCounter}`;
         const p1 = `(fun (s : ${curSigma}) => pure ${nextTuple})`;
-        bodyProofLines.push(`  have ${pv1} : tsStmtSim ${inRel} ${nextRelName} ${emitStmtLean(s0)} ${p1} := by\n    apply ts_letDecl\n    rintro env s hrel\n    refine ⟨${valWrap(initLean, ty)}, ?_, ?_⟩\n    · repeat (first | cases ‹_ ∧ _› | cases ‹_ × _›); try dsimp only at *; ts_eval\n    · refine ⟨⟨env, hrel⟩, ?_⟩; repeat (first | cases ‹_ ∧ _› | cases ‹_ × _›); try dsimp only at *; ts_rel`);
+        bodyProofLines.push(`  have ${pv1} : tsStmtSim ${inRel} ${nextRelName} ${emitStmtLean(s0)} ${p1} := by\n    apply ts_letDecl\n    rintro st s hrel\n    refine ⟨${valWrap(initLean, ty)}, ?_, ?_⟩\n    · repeat (first | cases ‹_ ∧ _› | cases ‹_ × _›); try dsimp only at *; ts_eval\n    · refine ⟨⟨st, hrel⟩, ?_⟩; repeat (first | cases ‹_ ∧ _› | cases ‹_ × _›); try dsimp only at *; ts_rel`);
         const restRes = genLoopBodyProof(rest, nextRelName, nextVars, extraCondExprs, yieldRel);
         const pv = `hb_${++stepCounter}`;
         bodyProofLines.push(`  have ${pv} := ts_seq_step (hnj := rfl) ${pv1} ${restRes.proofVar}`);
@@ -874,8 +883,8 @@ theorem sorted_mono (arr : Array Int) (hs : Pure.sorted arr = true) (i j : Nat)
         const sc = mkScopeFromS("s");
         const condLean = renderVelvetExpr(s0.cond, sc, "Bool");
         condSplits.push(condLean);
-        const thnRel = `(fun env (s : ${curSigma}) => ${inRel} env s ∧ ${condLean})`;
-        const elsRel = `(fun env (s : ${curSigma}) => ${inRel} env s ∧ ¬ ${condLean})`;
+        const thnRel = `(fun st (s : ${curSigma}) => ${inRel} st s ∧ ${condLean})`;
+        const elsRel = `(fun st (s : ${curSigma}) => ${inRel} st s ∧ ¬ ${condLean})`;
         const thnRes = genLoopBodyProof(s0.thn, thnRel, curScopeVars, [...extraCondExprs, condLean], inRel);
         const pv1 = `hb_${++stepCounter}`;
         bodyProofLines.push(`  have ${pv1}_els : tsLoopBodySim ${elsRel} ${inRel} ${loopRelApp} ${emitStmtListLean(s0.els)} (fun s => pure (.yield s)) := by\n    apply ts_skip_step; ts_leaf`);
@@ -914,7 +923,7 @@ theorem sorted_mono (arr : Array Int) (hs : Pure.sorted arr = true) (i j : Nat)
     }
 
     const whileCondLean = renderVelvetExpr(whileStmt.cond, loopScopeS, "Bool");
-    const bodyInRel = `(fun env (s : ${loopSigma}) => R_loop ${paramArgStr} env s ∧ ${whileCondLean})`;
+    const bodyInRel = `(fun st (s : ${loopSigma}) => R_loop ${paramArgStr} st s ∧ ${whileCondLean})`;
     const bodyRes = genLoopBodyProof(whileStmt.body, bodyInRel, loopVars, [whileCondLean]);
 
     const retExprLean = renderVelvetExpr(retStmt.expr, loopScopeS, retLeanTy);
@@ -927,7 +936,7 @@ theorem sorted_mono (arr : Array Int) (hs : Pure.sorted arr = true) (i j : Nat)
 
 /-- Auto-generated forward-simulation certificate for \`${fn.name}\`. -/
 theorem ${fn.name}_sim ${paramDeclStr} :
-    tsFuncSim (R_in ${paramArgStr}) (fun v r => v = ${valWrap("r", retLeanTy)})
+    tsFuncSim (R_in ${paramArgStr}) (fun vh r => vh.1 = ${valWrap("r", retLeanTy)})
       ${fn.name}AST (fun _ => ${fn.name} ${paramArgStr}) := by
 ${preSteps.map((st) => `  have ${st.name} : tsStmtSim (${st.prevRel}) (${st.nextRel}) ${st.stmt} ${st.targetFn} := by\n    apply ts_letDecl; ts_leaf`).join("\n")}
 ${bodyProofLines.join("\n")}
@@ -939,7 +948,7 @@ ${bodyProofLines.join("\n")}
     (by ts_leaf)
     ${bodyRes.proofVar}
     (by ts_leaf)
-  have h_ret : tsFuncSim ${loopRelApp} (fun v r => v = ${valWrap("r", retLeanTy)})
+  have h_ret : tsFuncSim ${loopRelApp} (fun vh r => vh.1 = ${valWrap("r", retLeanTy)})
       ${emitStmtLean(retStmt)} (fun (s : ${loopSigma}) => pure ${retExprLean}) := by
     apply ts_ret; ts_leaf
   have h_chain := ts_seq_func (hnj := rfl) h_while h_ret
@@ -963,8 +972,8 @@ ${[...preSteps].reverse().map((st) => `  have h_chain := ts_seq_func (hnj := rfl
       localVars.forEach((v, idx) => { sc[v.name] = { expr: mkTupleProj(sVar, idx, localVars.length), ty: v.ty }; });
       return sc;
     };
-    const rInDef = `abbrev R_in ${paramDeclStr} (env : Env) (_ : Unit) : Prop :=\n  ${[...paramSpecs.map((p) => `env.get? "${p.name}" = some (${valWrap(p.name, p.ty)})`), ...reqBoundsHints].join(" ∧\n  ")}`;
-    const rMidDef = `abbrev R_mid ${paramDeclStr} (env : Env) (s : ${midSigma}) : Prop :=\n  ${[...paramSpecs.map((p) => `env.get? "${p.name}" = some (${valWrap(p.name, p.ty)})`), ...localVars.map((v, idx) => `env.get? "${v.name}" = some (${valWrap(mkTupleProj("s", idx, localVars.length), v.ty)})`), ...reqBoundsHints].join(" ∧\n  ")}`;
+    const rInDef = `abbrev R_in ${paramDeclStr} (st : State) (_ : Unit) : Prop :=\n  ${[...paramRelClauses("st"), ...reqBoundsHints].join(" ∧\n  ")}`;
+    const rMidDef = `abbrev R_mid ${paramDeclStr} (st : State) (s : ${midSigma}) : Prop :=\n  ${[...paramRelClauses("st"), ...localVars.map((v, idx) => `st.env.get? "${v.name}" = some (${valWrap(mkTupleProj("s", idx, localVars.length), v.ty)})`), ...reqBoundsHints].join(" ∧\n  ")}`;
 
     const stepLines = [];
     const stepVars = [];
@@ -991,10 +1000,10 @@ ${rMidDef}
 
 /-- Auto-generated forward-simulation certificate for \`${fn.name}\`. -/
 theorem ${fn.name}_sim ${paramDeclStr} :
-    tsFuncSim (R_in ${paramArgStr}) (fun v r => v = ${valWrap("r", retLeanTy)})
+    tsFuncSim (R_in ${paramArgStr}) (fun vh r => vh.1 = ${valWrap("r", retLeanTy)})
       ${fn.name}AST (fun _ => ${fn.name} ${paramArgStr}) := by
 ${stepLines.join("\n")}
-  have h_ret : tsFuncSim (R_mid ${paramArgStr}) (fun v r => v = ${valWrap("r", retLeanTy)})
+  have h_ret : tsFuncSim (R_mid ${paramArgStr}) (fun vh r => vh.1 = ${valWrap("r", retLeanTy)})
       ${emitStmtLean(retStmt)} (fun (s : ${midSigma}) => pure ${retExprLean}) := by
     apply ts_ret; ts_leaf
   have h_chain := h_ret
@@ -1006,7 +1015,9 @@ ${[...stepVars].reverse().map((sv) => `  have h_chain := ts_seq_func (hnj := rfl
   }
 
   // Build final soundness theorem statement & proof!
-  const initEnvLean = `[${paramSpecs.map((p) => `("${p.name}", ${valWrap(p.name, p.ty)})`).join(", ")}]`;
+  const initEnvLean = `[${paramSpecs.map((p) => `("${p.name}", ${valWrap(p.name, p.ty, p.arrLoc)})`).join(", ")}]`;
+  const heapArrs = paramSpecs.filter((p) => p.ty === "Array Int").map((p) => p.name);
+  const initStateLean = `{ env := ${initEnvLean}, heap := #[${heapArrs.join(", ")}] }`;
   const reqParams = reqMatches.map((r, i) => `(hreq_${i + 1} : ${r})`).join(" ");
   const ensProps = ensMatches.map((e) => `(${e})`).join(" ∧\n        ");
   const meetUnpackLines = [];
@@ -1074,22 +1085,22 @@ ${proofSection}
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 
 theorem ${fn.name}_ts_sound ${paramDeclStr} ${reqParams} :
-    ¬ FuncFail ${fn.name}AST ${initEnvLean} ∧
-    ∀ v, FuncRet ${fn.name}AST ${initEnvLean} v →
-      ∃ res : ${retLeanTy}, v = ${valWrap("res", retLeanTy)} ∧
+    ¬ FuncFail ${fn.name}AST ${initStateLean} ∧
+    ∀ vh, FuncRet ${fn.name}AST ${initStateLean} vh →
+      ∃ res : ${retLeanTy}, vh.1 = ${valWrap("res", retLeanTy)} ∧
         ${ensProps} := by
   have hvelvet := ${fn.name}.spec ${paramArgStr}
   have hsound := Sim.sound_of_triple
     (s₀ := ())
-    (t₀ := ${initEnvLean})
+    (t₀ := ${initStateLean})
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (${fn.name}_sim ${paramArgStr})
     (${preProof})
     (${relInProof})
   refine ⟨hsound.1, ?_⟩
-  intro v hret
-  rcases hsound.2 v hret with ⟨res, hpost, hveq⟩
+  intro vh hret
+  rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
 ${meetUnpackLines.join("\n")}
 
 end Generated.${capName}
@@ -1116,5 +1127,12 @@ for (const ex of targets) {
   console.log(`Generated ${path.relative(rootDir, outPath)}`);
 }
 
+// Also keep any stress-test validation modules present in Generated/
+for (const extra of ["ArrayContainsValid", "CountOddsValid", "NullishValid", "SwapValid"]) {
+  if (existsSync(path.join(outDir, `${extra}.lean`)) && !imports.includes(`import Generated.${extra}`)) {
+    imports.push(`import Generated.${extra}`);
+  }
+}
+
 writeFileSync(path.join(rootDir, "Generated.lean"), imports.join("\n") + "\n", "utf8");
-console.log(`Updated Generated.lean (${targets.length} modules)`);
+console.log(`Updated Generated.lean (${imports.length} modules)`);

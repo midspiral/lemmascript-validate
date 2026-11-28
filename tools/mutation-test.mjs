@@ -3,11 +3,12 @@
  * Mutation test for lemmascript-validate (runs all mutations in parallel):
  *
  * Injects realistic unsound translator bugs into the generated Velvet methods
- * in `Generated/*Valid.lean` and verifies that the Lean 4 translation-validation
- * proof (`*_sim`) REJECTS every single mutated translation.
+ * in `Generated/*Valid.lean` across ALL 9 modules (including all 3 hard frontiers)
+ * and verifies that the Lean 4 translation-validation proofs (`*_sim`) REJECT
+ * every single mutated translation.
  *
- * For mutation #1 (`clamp` -> `return lo`), we also verify that Velvet's own
- * `prove_correct clamp` STILL SUCCEEDS on the buggy translation, demonstrating
+ * Also checks two cases where Velvet's own `prove_correct` STILL PASSES on the
+ * buggy translation (`clamp` -> `return lo` and `swap` live-alias), demonstrating
  * why translation validation is necessary to remove `lsc` from the TCB!
  */
 
@@ -20,11 +21,11 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-/** Keep everything through `*_sim` (dropping `prove_correct` and `*_ts_sound`)
+/** Keep everything through `*_sim` (dropping `prove_correct`, `*_ts_sound`, and Section 5)
  *  so we isolate whether `*_sim` itself catches the translator bug! */
 function isolateSimOnly(src) {
   return src
-    .replace(/prove_correct[\s\S]*?(?=\/-! ## 2\.)/, "")
+    .replace(/prove_correct[\s\S]*?(?=\/-! ## 2\.)/g, "")
     .replace(/\/-! ## 4\. End-to-End Soundness Theorem[\s\S]*?(?=end Generated\.)/, "");
 }
 
@@ -51,6 +52,7 @@ function runLeanAsync(leanBin, file, leanPath) {
 }
 
 const mutations = [
+  // ── Original 5 examples ──
   {
     name: "clamp: translator emits `return lo` (passes Velvet prove_correct, caught by clamp_sim!)",
     file: "Generated/ClampValid.lean",
@@ -93,6 +95,81 @@ const mutations = [
     find: "lo := mid + 1",
     replace: "lo := mid + 2",
   },
+
+  // ── Frontier 1A: for..of (`arrayContains`) ──
+  {
+    name: "arrayContains (for..of): off-by-one `_rangeStop0 := arr.size - 1`",
+    file: "Generated/ArrayContainsValid.lean",
+    find: "let _rangeStop0 : Nat := arr.size",
+    replace: "let _rangeStop0 : Nat := arr.size - 1",
+  },
+  {
+    name: "arrayContains (for..of): wrong comparison `if x = target + 1`",
+    file: "Generated/ArrayContainsValid.lean",
+    find: "if x = target then",
+    replace: "if x = target + 1 then",
+  },
+
+  // ── Frontier 1B: C-style `for` + `continue` + `%` (`countOdds`) ──
+  {
+    name: "countOdds (for+continue): translator forgets duplicated `i := i + 1` in continue branch!",
+    file: "Generated/CountOddsValid.lean",
+    find: "if Int.tmod xs[i]! 2 = 0 then\n        i := i + 1",
+    replace: "if Int.tmod xs[i]! 2 = 0 then\n        pure ()",
+  },
+  {
+    name: "countOdds (for+continue): translator increments `n := n + 2` instead of `n + 1`",
+    file: "Generated/CountOddsValid.lean",
+    find: "n := n + 1",
+    replace: "n := n + 2",
+  },
+
+  // ── Frontier 2: Nullish & Pure mirrors (`nullish`) ──
+  {
+    name: "nullish (classifyNullish): translator conflates `undefined` with `null` (returns 1 for both)",
+    file: "Generated/NullishValid.lean",
+    find: "if _h1 : ((value).isUndefined) = true then\n      2",
+    replace: "if _h1 : ((value).isUndefined) = true then\n      1",
+  },
+  {
+    name: "nullish (incrementNullish): translator emits `+ 2` instead of `+ 1` inside narrowed branch",
+    file: "Generated/NullishValid.lean",
+    find: "result := Nullish.value (((value).get (by grind)) + 1)",
+    replace: "result := Nullish.value (((value).get (by grind)) + 2)",
+  },
+
+  // ── Frontier 3: Mutable arrays & aliasing (`swap`) ──
+  {
+    name: "swap (heap mutation): translator writes `tmp` into `i` instead of `result[j]!`",
+    file: "Generated/SwapValid.lean",
+    find: "result := result.set! i result[j]!",
+    replace: "result := result.set! i tmp",
+  },
+  {
+    name: "swap (live-alias bug!): translator reads `arr[i]!` after mutating alias `result` (passes Velvet, caught by swap_sim!)",
+    file: "Generated/SwapValid.lean",
+    checkVelvetStillPasses: true,
+    find: /method swap[\s\S]*?return result/,
+    replace: `method swap (arr : Array Int) (i : Nat) (j : Nat) returns (res : Array Int)
+  requires require_1: (i < arr.size : Prop)
+  requires require_2: (j < arr.size : Prop)
+  ensures ensures_1: (res.size = arr.size : Prop)
+  ensures ensures_2: (res[i]! = arr[j]! : Prop)
+  ensures ensures_3: (res[j]! = arr[i]! : Prop)
+  do
+    let mut result : Array Int := arr
+    result := result.set! i result[j]!
+    result := result.set! j arr[i]!
+    return result`,
+    alsoReplace: {
+      find: /def swapAST : Stmt :=[\s\S]*?\(\.ret \(\.var "result"\)\)\)\)\)\)/,
+      replace: `def swapAST : Stmt :=
+  (.seq (.letDecl "result" (.var "arr"))
+    (.seq (.arrSet "result" (.var "i") (.arrIdx (.var "result") (.var "j")))
+      (.seq (.arrSet "result" (.var "j") (.arrIdx (.var "arr") (.var "i")))
+        (.ret (.var "result")))))`,
+    },
+  },
 ];
 
 const envRes = spawnSync("lake", ["env", "printenv", "LEAN_PATH"], { cwd: repoRoot, encoding: "utf8" });
@@ -106,9 +183,16 @@ try {
   const results = await Promise.all(
     mutations.map(async (m, idx) => {
       const orig = readFileSync(path.join(repoRoot, m.file), "utf8");
-      const mutatedFull = orig.replace(m.find, m.replace);
+      let mutatedFull = orig.replace(m.find, m.replace);
       if (mutatedFull === orig) {
         throw new Error(`Mutation pattern did not match in ${m.file}: ${m.name}`);
+      }
+      if (m.alsoReplace) {
+        const before = mutatedFull;
+        mutatedFull = mutatedFull.replace(m.alsoReplace.find, m.alsoReplace.replace);
+        if (mutatedFull === before) {
+          throw new Error(`Secondary pattern did not match in ${m.file}: ${m.name}`);
+        }
       }
       if (m.checkVelvetStillPasses) {
         const velvetOnly = mutatedFull.replace(/\/-! ## 2\.[\s\S]*?(?=end Generated\.)/, "");

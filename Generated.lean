@@ -3,3 +3,7 @@ import Generated.LinearSearchValid
 import Generated.MaxElementValid
 import Generated.IsSortedValid
 import Generated.BinarySearchValid
+import Generated.ArrayContainsValid
+import Generated.CountOddsValid
+import Generated.NullishValid
+import Generated.SwapValid

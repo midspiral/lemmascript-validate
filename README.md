@@ -29,13 +29,14 @@ For a full walkthrough of the methodology, Lean 4 implementation, and generated 
 
 | Path | Description |
 |---|---|
-| `LemmaScriptValidate/Sim.lean` | Generic 3-outcome forward simulation (`Sim`, `BSim`, `Sim.comp`, `Sim.bprop`, `Sim.cons`, `Sim.whileLoopTotal`, `Sim.sound_of_triple`, `combine_nonlocal`). |
-| `LemmaScriptValidate/TSCore.lean` | Deep-embedded `TSCore` AST + executable fuel-indexed evaluator `evalStmt` (explicit `fail` on out-of-bounds array indexing & division by zero; `Int.fdiv` for `Math.floor`). |
-| `LemmaScriptValidate/SimRules.lean` | Syntax-directed simulation rules for continuing statements (`tsStmtSim`), loop bodies with `break`/`yield` (`tsLoopBodySim`), function tails (`tsFuncSim`), and computable jump-freedom checkers (`hasNoJump`, `hasNoRet`). |
-| `LemmaScriptValidate/Tactic.lean` | Automated Lean 4 tactics (`ts_eval`, `ts_rel`, `ts_leaf`) discharging expression, bounds, and state-relation obligations. |
+| `LemmaScriptValidate/Sim.lean` | Generic 3-outcome forward simulation (`Sim`, `BSim`, `Sim.comp`, `Sim.bprop`, `Sim.cons`, `Sim.whileLoopTotal`, `Sim.forInRange`, `Sim.sound_of_triple`, `combine_nonlocal`). |
+| `LemmaScriptValidate/TSCore.lean` | Deep-embedded `TSCore` AST + executable fuel-indexed evaluator `evalStmt` with reference heap (`State := Env × Heap`, `Val.arrRef`), 3-valued `Nullish`, `for..of`, C-style `for` + `continue`, JS `%` (`Int.tmod`), and `Math.floor(a / b)` (`Int.fdiv`). |
+| `LemmaScriptValidate/SimRules.lean` | Syntax-directed simulation rules for continuing statements (`tsStmtSim`, including heap-mutating `ts_arrSet_nat` and `ts_dite_cont`), `for..of` (`ts_forOf_range`), C-style `for` + `continue`-inversion (`ts_forLoop_while_total`, `tsForBodySim`), loop bodies (`tsLoopBodySim`), and early-return function bodies (`tsFuncSim`). |
+| `LemmaScriptValidate/Tactic.lean` | Automated Lean 4 tactics (`ts_eval`, `ts_rel`, `ts_leaf`) discharging expression, heap-lookup, bounds, and state-relation obligations. |
+| `Generated/*Valid.lean` | 9 Lean 4 validation modules covering 11 LemmaScript functions (`clamp`, `linearSearch`, `maxElement`, `isSorted`, `binarySearch`, `arrayContains`, `countOdds`, `classifyNullish`, `defaultNullish`, `incrementNullish`, `swap`) plus the formal negative theorem `liveAliasSwap_not_sim`. |
 | `tools/gen-valid.mjs` | Parses `../LemmaScript/examples/*.ts` + `.{types,spec,def,proof}.lean` and emits `Generated/*Valid.lean`. |
-| `tools/diff-test.mjs` | Differential conformance harness comparing Node.js execution against `tsc-eval` (`TSCore.evalStmt`). |
-| `tools/mutation-test.mjs` | Injects unsound translator bugs into `Generated/*Valid.lean` and confirms Lean 4 rejects every mutation. |
+| `tools/diff-test.mjs` | Differential conformance harness comparing Node.js execution against `tsc-eval` (`TSCore.evalStmt`) — 470/470 cases passing. |
+| `tools/mutation-test.mjs` | Injects 14 synthetic unsound translator bugs across all 9 modules and confirms Lean 4 `*_sim` rejects 14/14 (including 2 where Velvet's `prove_correct` still passes!). |
 
 ## Usage
 

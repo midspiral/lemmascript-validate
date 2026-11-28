@@ -53,44 +53,47 @@ def linearSearchAST : Stmt :=
 
 /-! ## 3. Auto-generated Translation Validation Certificate -/
 
-abbrev R_in (arr : Array Int) (target : Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "target" = some (.int target)
+abbrev R_in (arr : Array Int) (target : Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "target" = some (.int target)
 
-abbrev R_pre_1 (arr : Array Int) (target : Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "target" = some (.int target) ∧
-  env.get? "i" = some (.int ↑(0 : Nat))
+abbrev R_pre_1 (arr : Array Int) (target : Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "target" = some (.int target) ∧
+  st.env.get? "i" = some (.int ↑(0 : Nat))
 
-abbrev R_loop (arr : Array Int) (target : Int) (env : Env) (s : Nat × Int) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "target" = some (.int target) ∧
-  env.get? "i" = some (.int ↑s.1) ∧
-  env.get? "result" = some (.int s.2) ∧
+abbrev R_loop (arr : Array Int) (target : Int) (st : State) (s : Nat × Int) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "target" = some (.int target) ∧
+  st.env.get? "i" = some (.int ↑s.1) ∧
+  st.env.get? "result" = some (.int s.2) ∧
   (0 ≤ (s.1 : Int)) ∧
   ((s.1 : Int) ≤ (arr.size : Int))
 
 /-- Auto-generated forward-simulation certificate for `linearSearch`. -/
 theorem linearSearch_sim (arr : Array Int) (target : Int) :
-    tsFuncSim (R_in arr target) (fun v r => v = .int r)
+    tsFuncSim (R_in arr target) (fun vh r => vh.1 = .int r)
       linearSearchAST (fun _ => linearSearch arr target) := by
   have h_pre_1 : tsStmtSim (R_in arr target) (R_pre_1 arr target) (.letDecl "i" (.intLit 0)) (fun _ => pure ()) := by
     apply ts_letDecl; ts_leaf
   have h_pre_2 : tsStmtSim (R_pre_1 arr target) (R_loop arr target) (.letDecl "result" (.intLit (-1))) (fun _ => pure ((0 : Nat), (-1 : Int))) := by
     apply ts_letDecl; ts_leaf
-  have hb_1 : tsStmtSim (fun env (s : Nat × Int) => (fun env (s : Nat × Int) => R_loop arr target env s ∧ (s.1 < arr.size)) env s ∧ (arr[s.1]! = target)) (R_loop arr target) (.assign "result" (.var "i")) (fun (s : Nat × Int) => pure (s.1, (↑s.1 : Int))) := by
+  have hb_1 : tsStmtSim (fun st (s : Nat × Int) => (fun st (s : Nat × Int) => R_loop arr target st s ∧ (s.1 < arr.size)) st s ∧ (arr[s.1]! = target)) (R_loop arr target) (.assign "result" (.var "i")) (fun (s : Nat × Int) => pure (s.1, (↑s.1 : Int))) := by
     apply ts_assign <;> ts_leaf
-  have hb_2 : tsLoopBodySim (R_loop arr target) (fun env (s : Nat × Int) => R_loop arr target env s ∧ (s.1 < arr.size)) (R_loop arr target) .breakStmt (fun s => pure (.done s)) := by
+  have hb_2 : tsLoopBodySim (R_loop arr target) (fun st (s : Nat × Int) => R_loop arr target st s ∧ (s.1 < arr.size)) (R_loop arr target) .breakStmt (fun s => pure (.done s)) := by
     apply ts_break_step; ts_leaf
   have hb_3 := ts_seq_step (hnj := rfl) hb_1 hb_2
-  have hb_4_els : tsLoopBodySim (fun env (s : Nat × Int) => (fun env (s : Nat × Int) => R_loop arr target env s ∧ (s.1 < arr.size)) env s ∧ ¬ (arr[s.1]! = target)) (fun env (s : Nat × Int) => R_loop arr target env s ∧ (s.1 < arr.size)) (R_loop arr target) .skip (fun s => pure (.yield s)) := by
+  have hb_4_els : tsLoopBodySim (fun st (s : Nat × Int) => (fun st (s : Nat × Int) => R_loop arr target st s ∧ (s.1 < arr.size)) st s ∧ ¬ (arr[s.1]! = target)) (fun st (s : Nat × Int) => R_loop arr target st s ∧ (s.1 < arr.size)) (R_loop arr target) .skip (fun s => pure (.yield s)) := by
     apply ts_skip_step; ts_leaf
-  have hb_4 : tsLoopBodySim (fun env (s : Nat × Int) => R_loop arr target env s ∧ (s.1 < arr.size)) (fun env (s : Nat × Int) => R_loop arr target env s ∧ (s.1 < arr.size)) (R_loop arr target) (.ite (.binop .eq (.arrIdx (.var "arr") (.var "i")) (.var "target")) (.seq (.assign "result" (.var "i")) .breakStmt) .skip) (fun (s : Nat × Int) => if (arr[s.1]! = target) then (fun (s : Nat × Int) => (fun (s : Nat × Int) => pure (s.1, (↑s.1 : Int))) s >>= fun s' => pure (.done s')) s else pure (.yield s)) := by
+  have hb_4 : tsLoopBodySim (fun st (s : Nat × Int) => R_loop arr target st s ∧ (s.1 < arr.size)) (fun st (s : Nat × Int) => R_loop arr target st s ∧ (s.1 < arr.size)) (R_loop arr target) (.ite (.binop .eq (.arrIdx (.var "arr") (.var "i")) (.var "target")) (.seq (.assign "result" (.var "i")) .breakStmt) .skip) (fun (s : Nat × Int) => if (arr[s.1]! = target) then (fun (s : Nat × Int) => (fun (s : Nat × Int) => pure (s.1, (↑s.1 : Int))) s >>= fun s' => pure (.done s')) s else pure (.yield s)) := by
     apply ts_ite_step (c_tgt := fun (s : Nat × Int) => (arr[s.1]! = target))
     · ts_leaf
     · exact hb_3
     · exact hb_4_els
-  have hb_5_st : tsStmtSim (fun env (s : Nat × Int) => R_loop arr target env s ∧ (s.1 < arr.size)) (R_loop arr target) (.assign "i" (.binop .add (.var "i") (.intLit 1))) (fun (s : Nat × Int) => pure ((s.1 + (1 : Nat)), s.2)) := by
+  have hb_5_st : tsStmtSim (fun st (s : Nat × Int) => R_loop arr target st s ∧ (s.1 < arr.size)) (R_loop arr target) (.assign "i" (.binop .add (.var "i") (.intLit 1))) (fun (s : Nat × Int) => pure ((s.1 + (1 : Nat)), s.2)) := by
     apply ts_assign <;> ts_leaf
   have hb_5 := ts_cont_step (R_d := (R_loop arr target)) (hnj := rfl) hb_5_st
   have hb_6 := ts_seq_step_brk hb_4 hb_5
@@ -102,7 +105,7 @@ theorem linearSearch_sim (arr : Array Int) (target : Int) :
     (by ts_leaf)
     hb_6
     (by ts_leaf)
-  have h_ret : tsFuncSim (R_loop arr target) (fun v r => v = .int r)
+  have h_ret : tsFuncSim (R_loop arr target) (fun vh r => vh.1 = .int r)
       (.ret (.var "result")) (fun (s : Nat × Int) => pure s.2) := by
     apply ts_ret; ts_leaf
   have h_chain := ts_seq_func (hnj := rfl) h_while h_ret
@@ -119,9 +122,9 @@ theorem linearSearch_sim (arr : Array Int) (target : Int) :
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 
 theorem linearSearch_ts_sound (arr : Array Int) (target : Int)  :
-    ¬ FuncFail linearSearchAST [("arr", .arr arr), ("target", .int target)] ∧
-    ∀ v, FuncRet linearSearchAST [("arr", .arr arr), ("target", .int target)] v →
-      ∃ res : Int, v = .int res ∧
+    ¬ FuncFail linearSearchAST { env := [("arr", .arrRef 0), ("target", .int target)], heap := #[arr] } ∧
+    ∀ vh, FuncRet linearSearchAST { env := [("arr", .arrRef 0), ("target", .int target)], heap := #[arr] } vh →
+      ∃ res : Int, vh.1 = .int res ∧
         (res ≥ -1) ∧
         (res < arr.size) ∧
         (res ≥ 0 → arr[res.toNat]! = target) ∧
@@ -129,15 +132,15 @@ theorem linearSearch_ts_sound (arr : Array Int) (target : Int)  :
   have hvelvet := linearSearch.spec arr target
   have hsound := Sim.sound_of_triple
     (s₀ := ())
-    (t₀ := [("arr", .arr arr), ("target", .int target)])
+    (t₀ := { env := [("arr", .arrRef 0), ("target", .int target)], heap := #[arr] })
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (linearSearch_sim arr target)
     (by trivial)
     (by simp [R_in, Env.get?])
   refine ⟨hsound.1, ?_⟩
-  intro v hret
-  rcases hsound.2 v hret with ⟨res, hpost, hveq⟩
+  intro vh hret
+  rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
   have ⟨he1, hrest1⟩ := prop_meet_elim hpost
   have ⟨he2, hrest2⟩ := prop_meet_elim hrest1
   have ⟨he3, he4⟩ := prop_meet_elim hrest2

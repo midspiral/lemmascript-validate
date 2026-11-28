@@ -142,27 +142,31 @@ def binarySearchAST : Stmt :=
 
 /-! ## 3. Auto-generated Translation Validation Certificate -/
 
-abbrev R_in (arr : Array Int) (target : Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "target" = some (.int target)
+abbrev R_in (arr : Array Int) (target : Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "target" = some (.int target)
 
-abbrev R_pre_1 (arr : Array Int) (target : Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "target" = some (.int target) ∧
-  env.get? "lo" = some (.int (0 : Int))
+abbrev R_pre_1 (arr : Array Int) (target : Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "target" = some (.int target) ∧
+  st.env.get? "lo" = some (.int (0 : Int))
 
-abbrev R_pre_2 (arr : Array Int) (target : Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "target" = some (.int target) ∧
-  env.get? "lo" = some (.int (0 : Int)) ∧
-  env.get? "hi" = some (.int ((↑arr.size : Int) - (1 : Int)))
+abbrev R_pre_2 (arr : Array Int) (target : Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "target" = some (.int target) ∧
+  st.env.get? "lo" = some (.int (0 : Int)) ∧
+  st.env.get? "hi" = some (.int ((↑arr.size : Int) - (1 : Int)))
 
-abbrev R_loop (arr : Array Int) (target : Int) (env : Env) (s : Int × Int × Int) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "target" = some (.int target) ∧
-  env.get? "lo" = some (.int s.1) ∧
-  env.get? "hi" = some (.int s.2.1) ∧
-  env.get? "result" = some (.int s.2.2) ∧
+abbrev R_loop (arr : Array Int) (target : Int) (st : State) (s : Int × Int × Int) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "target" = some (.int target) ∧
+  st.env.get? "lo" = some (.int s.1) ∧
+  st.env.get? "hi" = some (.int s.2.1) ∧
+  st.env.get? "result" = some (.int s.2.2) ∧
   (0 ≤ s.1) ∧
   (s.1 ≤ (arr.size : Int)) ∧
   (-1 ≤ s.2.1) ∧
@@ -170,7 +174,7 @@ abbrev R_loop (arr : Array Int) (target : Int) (env : Env) (s : Int × Int × In
 
 /-- Auto-generated forward-simulation certificate for `binarySearch`. -/
 theorem binarySearch_sim (arr : Array Int) (target : Int) :
-    tsFuncSim (R_in arr target) (fun v r => v = .int r)
+    tsFuncSim (R_in arr target) (fun vh r => vh.1 = .int r)
       binarySearchAST (fun _ => binarySearch arr target) := by
   have h_pre_1 : tsStmtSim (R_in arr target) (R_pre_1 arr target) (.letDecl "lo" (.intLit 0)) (fun _ => pure ()) := by
     apply ts_letDecl; ts_leaf
@@ -178,29 +182,29 @@ theorem binarySearch_sim (arr : Array Int) (target : Int) :
     apply ts_letDecl; ts_leaf
   have h_pre_3 : tsStmtSim (R_pre_2 arr target) (R_loop arr target) (.letDecl "result" (.intLit (-1))) (fun _ => pure ((0 : Int), ((↑arr.size : Int) - (1 : Int)), (-1 : Int))) := by
     apply ts_letDecl; ts_leaf
-  let R_mid_1 (env : Env) (s : Int × Int × Int × Int) : Prop :=
-    (∃ env₀, (fun env (s : Int × Int × Int) => R_loop arr target env s ∧ (s.1 ≤ s.2.1)) env₀ (s.1, s.2.1, s.2.2.1)) ∧
-    env.get? "arr" = some (.arr arr) ∧ env.get? "target" = some (.int target) ∧
-    env.get? "lo" = some (.int s.1) ∧ env.get? "hi" = some (.int s.2.1) ∧ env.get? "result" = some (.int s.2.2.1) ∧ env.get? "mid" = some (.int s.2.2.2) ∧
+  let R_mid_1 (st : State) (s : Int × Int × Int × Int) : Prop :=
+    (∃ st₀, (fun st (s : Int × Int × Int) => R_loop arr target st s ∧ (s.1 ≤ s.2.1)) st₀ (s.1, s.2.1, s.2.2.1)) ∧
+    st.env.get? "arr" = some (.arrRef 0) ∧ st.heap[0]? = some arr ∧ st.env.get? "target" = some (.int target) ∧
+    st.env.get? "lo" = some (.int s.1) ∧ st.env.get? "hi" = some (.int s.2.1) ∧ st.env.get? "result" = some (.int s.2.2.1) ∧ st.env.get? "mid" = some (.int s.2.2.2) ∧
     s.2.2.2 = ((s.1 + s.2.1) / (2 : Int))
-  have hb_2 : tsStmtSim (fun env (s : Int × Int × Int) => R_loop arr target env s ∧ (s.1 ≤ s.2.1)) R_mid_1 (.letDecl "mid" (.binop .floorDiv (.binop .add (.var "lo") (.var "hi")) (.intLit 2))) (fun (s : Int × Int × Int) => pure (s.1, s.2.1, s.2.2, ((s.1 + s.2.1) / (2 : Int)))) := by
+  have hb_2 : tsStmtSim (fun st (s : Int × Int × Int) => R_loop arr target st s ∧ (s.1 ≤ s.2.1)) R_mid_1 (.letDecl "mid" (.binop .floorDiv (.binop .add (.var "lo") (.var "hi")) (.intLit 2))) (fun (s : Int × Int × Int) => pure (s.1, s.2.1, s.2.2, ((s.1 + s.2.1) / (2 : Int)))) := by
     apply ts_letDecl
-    rintro env s hrel
+    rintro st s hrel
     refine ⟨.int ((s.1 + s.2.1) / (2 : Int)), ?_, ?_⟩
     · repeat (first | cases ‹_ ∧ _› | cases ‹_ × _›); try dsimp only at *; ts_eval
-    · refine ⟨⟨env, hrel⟩, ?_⟩; repeat (first | cases ‹_ ∧ _› | cases ‹_ × _›); try dsimp only at *; ts_rel
-  have hb_3 : tsStmtSim (fun env (s : Int × Int × Int × Int) => R_mid_1 env s ∧ (arr[(s.2.2.2).toNat]! = target)) (R_loop arr target) (.assign "result" (.var "mid")) (fun (s : Int × Int × Int × Int) => pure (s.1, s.2.1, s.2.2.2)) := by
+    · refine ⟨⟨st, hrel⟩, ?_⟩; repeat (first | cases ‹_ ∧ _› | cases ‹_ × _›); try dsimp only at *; ts_rel
+  have hb_3 : tsStmtSim (fun st (s : Int × Int × Int × Int) => R_mid_1 st s ∧ (arr[(s.2.2.2).toNat]! = target)) (R_loop arr target) (.assign "result" (.var "mid")) (fun (s : Int × Int × Int × Int) => pure (s.1, s.2.1, s.2.2.2)) := by
     apply ts_assign <;> ts_leaf
   have hb_4 : tsLoopBodySim (R_loop arr target) (R_loop arr target) (R_loop arr target) .breakStmt (fun s => pure (.done s)) := by
     apply ts_break_step; ts_leaf
   have hb_5 := ts_seq_step (hnj := rfl) hb_3 hb_4
-  have hb_6_st : tsStmtSim (fun env (s : Int × Int × Int × Int) => (fun env (s : Int × Int × Int × Int) => R_mid_1 env s ∧ ¬ (arr[(s.2.2.2).toNat]! = target)) env s ∧ (arr[(s.2.2.2).toNat]! < target)) (R_loop arr target) (.assign "lo" (.binop .add (.var "mid") (.intLit 1))) (fun (s : Int × Int × Int × Int) => pure ((s.2.2.2 + (1 : Int)), s.2.1, s.2.2.1)) := by
+  have hb_6_st : tsStmtSim (fun st (s : Int × Int × Int × Int) => (fun st (s : Int × Int × Int × Int) => R_mid_1 st s ∧ ¬ (arr[(s.2.2.2).toNat]! = target)) st s ∧ (arr[(s.2.2.2).toNat]! < target)) (R_loop arr target) (.assign "lo" (.binop .add (.var "mid") (.intLit 1))) (fun (s : Int × Int × Int × Int) => pure ((s.2.2.2 + (1 : Int)), s.2.1, s.2.2.1)) := by
     apply ts_assign <;> ts_leaf
   have hb_6 := ts_cont_step (R_d := (R_loop arr target)) (hnj := rfl) hb_6_st
-  have hb_7_st : tsStmtSim (fun env (s : Int × Int × Int × Int) => (fun env (s : Int × Int × Int × Int) => R_mid_1 env s ∧ ¬ (arr[(s.2.2.2).toNat]! = target)) env s ∧ ¬ (arr[(s.2.2.2).toNat]! < target)) (R_loop arr target) (.assign "hi" (.binop .sub (.var "mid") (.intLit 1))) (fun (s : Int × Int × Int × Int) => pure (s.1, (s.2.2.2 - (1 : Int)), s.2.2.1)) := by
+  have hb_7_st : tsStmtSim (fun st (s : Int × Int × Int × Int) => (fun st (s : Int × Int × Int × Int) => R_mid_1 st s ∧ ¬ (arr[(s.2.2.2).toNat]! = target)) st s ∧ ¬ (arr[(s.2.2.2).toNat]! < target)) (R_loop arr target) (.assign "hi" (.binop .sub (.var "mid") (.intLit 1))) (fun (s : Int × Int × Int × Int) => pure (s.1, (s.2.2.2 - (1 : Int)), s.2.2.1)) := by
     apply ts_assign <;> ts_leaf
   have hb_7 := ts_cont_step (R_d := (R_loop arr target)) (hnj := rfl) hb_7_st
-  have hb_8 : tsLoopBodySim (fun env (s : Int × Int × Int × Int) => R_mid_1 env s ∧ ¬ (arr[(s.2.2.2).toNat]! = target)) (R_loop arr target) (R_loop arr target) (.ite (.binop .lt (.arrIdx (.var "arr") (.var "mid")) (.var "target")) (.assign "lo" (.binop .add (.var "mid") (.intLit 1))) (.assign "hi" (.binop .sub (.var "mid") (.intLit 1)))) (fun (s : Int × Int × Int × Int) => if (arr[(s.2.2.2).toNat]! < target) then (fun (s : Int × Int × Int × Int) => (fun (s : Int × Int × Int × Int) => pure ((s.2.2.2 + (1 : Int)), s.2.1, s.2.2.1)) s >>= fun s' => pure (.yield s')) s else (fun (s : Int × Int × Int × Int) => (fun (s : Int × Int × Int × Int) => pure (s.1, (s.2.2.2 - (1 : Int)), s.2.2.1)) s >>= fun s' => pure (.yield s')) s) := by
+  have hb_8 : tsLoopBodySim (fun st (s : Int × Int × Int × Int) => R_mid_1 st s ∧ ¬ (arr[(s.2.2.2).toNat]! = target)) (R_loop arr target) (R_loop arr target) (.ite (.binop .lt (.arrIdx (.var "arr") (.var "mid")) (.var "target")) (.assign "lo" (.binop .add (.var "mid") (.intLit 1))) (.assign "hi" (.binop .sub (.var "mid") (.intLit 1)))) (fun (s : Int × Int × Int × Int) => if (arr[(s.2.2.2).toNat]! < target) then (fun (s : Int × Int × Int × Int) => (fun (s : Int × Int × Int × Int) => pure ((s.2.2.2 + (1 : Int)), s.2.1, s.2.2.1)) s >>= fun s' => pure (.yield s')) s else (fun (s : Int × Int × Int × Int) => (fun (s : Int × Int × Int × Int) => pure (s.1, (s.2.2.2 - (1 : Int)), s.2.2.1)) s >>= fun s' => pure (.yield s')) s) := by
     apply ts_ite_step (c_tgt := fun (s : Int × Int × Int × Int) => (arr[(s.2.2.2).toNat]! < target))
     · ts_leaf
     · exact hb_6
@@ -219,7 +223,7 @@ theorem binarySearch_sim (arr : Array Int) (target : Int) :
     (by ts_leaf)
     hb_10
     (by ts_leaf)
-  have h_ret : tsFuncSim (R_loop arr target) (fun v r => v = .int r)
+  have h_ret : tsFuncSim (R_loop arr target) (fun vh r => vh.1 = .int r)
       (.ret (.var "result")) (fun (s : Int × Int × Int) => pure s.2.2) := by
     apply ts_ret; ts_leaf
   have h_chain := ts_seq_func (hnj := rfl) h_while h_ret
@@ -237,9 +241,9 @@ theorem binarySearch_sim (arr : Array Int) (target : Int) :
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 
 theorem binarySearch_ts_sound (arr : Array Int) (target : Int) (hreq_1 : Pure.sorted arr) :
-    ¬ FuncFail binarySearchAST [("arr", .arr arr), ("target", .int target)] ∧
-    ∀ v, FuncRet binarySearchAST [("arr", .arr arr), ("target", .int target)] v →
-      ∃ res : Int, v = .int res ∧
+    ¬ FuncFail binarySearchAST { env := [("arr", .arrRef 0), ("target", .int target)], heap := #[arr] } ∧
+    ∀ vh, FuncRet binarySearchAST { env := [("arr", .arrRef 0), ("target", .int target)], heap := #[arr] } vh →
+      ∃ res : Int, vh.1 = .int res ∧
         (res ≥ -1) ∧
         (res < arr.size) ∧
         (res ≥ 0 → arr[res.toNat]! = target) ∧
@@ -247,15 +251,15 @@ theorem binarySearch_ts_sound (arr : Array Int) (target : Int) (hreq_1 : Pure.so
   have hvelvet := binarySearch.spec arr target
   have hsound := Sim.sound_of_triple
     (s₀ := ())
-    (t₀ := [("arr", .arr arr), ("target", .int target)])
+    (t₀ := { env := [("arr", .arrRef 0), ("target", .int target)], heap := #[arr] })
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (binarySearch_sim arr target)
     (by simp [Named.mk_eq]; exact hreq_1)
     (by simp [R_in, Env.get?])
   refine ⟨hsound.1, ?_⟩
-  intro v hret
-  rcases hsound.2 v hret with ⟨res, hpost, hveq⟩
+  intro vh hret
+  rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
   have ⟨he1, hrest1⟩ := prop_meet_elim hpost
   have ⟨he2, hrest2⟩ := prop_meet_elim hrest1
   have ⟨he3, he4⟩ := prop_meet_elim hrest2

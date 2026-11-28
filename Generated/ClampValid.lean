@@ -43,22 +43,22 @@ def clampAST : Stmt :=
 
 /-! ## 3. Auto-generated Translation Validation Certificate -/
 
-abbrev R_in (x : Int) (lo : Int) (hi : Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "x" = some (.int x) ∧
-  env.get? "lo" = some (.int lo) ∧
-  env.get? "hi" = some (.int hi) ∧
+abbrev R_in (x : Int) (lo : Int) (hi : Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "x" = some (.int x) ∧
+  st.env.get? "lo" = some (.int lo) ∧
+  st.env.get? "hi" = some (.int hi) ∧
   (lo ≤ hi)
 
-abbrev R_mid (x : Int) (lo : Int) (hi : Int) (env : Env) (s : Int) : Prop :=
-  env.get? "x" = some (.int x) ∧
-  env.get? "lo" = some (.int lo) ∧
-  env.get? "hi" = some (.int hi) ∧
-  env.get? "result" = some (.int s) ∧
+abbrev R_mid (x : Int) (lo : Int) (hi : Int) (st : State) (s : Int) : Prop :=
+  st.env.get? "x" = some (.int x) ∧
+  st.env.get? "lo" = some (.int lo) ∧
+  st.env.get? "hi" = some (.int hi) ∧
+  st.env.get? "result" = some (.int s) ∧
   (lo ≤ hi)
 
 /-- Auto-generated forward-simulation certificate for `clamp`. -/
 theorem clamp_sim (x : Int) (lo : Int) (hi : Int) :
-    tsFuncSim (R_in x lo hi) (fun v r => v = .int r)
+    tsFuncSim (R_in x lo hi) (fun vh r => vh.1 = .int r)
       clampAST (fun _ => clamp x lo hi) := by
   have hs_1 : tsStmtSim (R_in x lo hi) (R_mid x lo hi) (.letDecl "result" (.var "x")) (fun _ => pure x) := by
     apply ts_letDecl; ts_leaf
@@ -72,7 +72,7 @@ theorem clamp_sim (x : Int) (lo : Int) (hi : Int) :
     · ts_leaf
     · apply ts_assign <;> ts_leaf
     · apply Sim.cons ts_skip (fun _ _ h => h.1) (fun _ _ h => h) (fun _ h => h) (fun _ _ _ _ h _ => h)
-  have h_ret : tsFuncSim (R_mid x lo hi) (fun v r => v = .int r)
+  have h_ret : tsFuncSim (R_mid x lo hi) (fun vh r => vh.1 = .int r)
       (.ret (.var "result")) (fun (s : Int) => pure s) := by
     apply ts_ret; ts_leaf
   have h_chain := h_ret
@@ -87,23 +87,23 @@ theorem clamp_sim (x : Int) (lo : Int) (hi : Int) :
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 
 theorem clamp_ts_sound (x : Int) (lo : Int) (hi : Int) (hreq_1 : lo ≤ hi) :
-    ¬ FuncFail clampAST [("x", .int x), ("lo", .int lo), ("hi", .int hi)] ∧
-    ∀ v, FuncRet clampAST [("x", .int x), ("lo", .int lo), ("hi", .int hi)] v →
-      ∃ res : Int, v = .int res ∧
+    ¬ FuncFail clampAST { env := [("x", .int x), ("lo", .int lo), ("hi", .int hi)], heap := #[] } ∧
+    ∀ vh, FuncRet clampAST { env := [("x", .int x), ("lo", .int lo), ("hi", .int hi)], heap := #[] } vh →
+      ∃ res : Int, vh.1 = .int res ∧
         (res ≥ lo) ∧
         (res ≤ hi) := by
   have hvelvet := clamp.spec x lo hi
   have hsound := Sim.sound_of_triple
     (s₀ := ())
-    (t₀ := [("x", .int x), ("lo", .int lo), ("hi", .int hi)])
+    (t₀ := { env := [("x", .int x), ("lo", .int lo), ("hi", .int hi)], heap := #[] })
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (clamp_sim x lo hi)
     (by simp [Named.mk_eq]; exact hreq_1)
     (by simp [R_in, Env.get?]; omega)
   refine ⟨hsound.1, ?_⟩
-  intro v hret
-  rcases hsound.2 v hret with ⟨res, hpost, hveq⟩
+  intro vh hret
+  rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
   have ⟨he1, he2⟩ := prop_meet_elim hpost
   simp [Named.mk_eq] at he1 he2
   exact ⟨res, hveq, he1, he2⟩

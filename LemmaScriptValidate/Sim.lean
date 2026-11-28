@@ -1,5 +1,6 @@
 import Velvet
 import Std.Internal.Do
+import LemmaScriptValidate.Range
 
 /-!
 # LemmaScriptValidate.Sim
@@ -295,6 +296,103 @@ theorem Sim.whileLoopTotal {τ σ : Type}
     cases hrun : forIn Lean.Loop.mk s₀ body_tgt with
     | none => exact hrun
     | some s' => exact False.elim (triple_option_some htriple ⟨n₀, t₀, hrel₀, hfail⟩ hrun)
+
+/-- Forward simulation rule for `forIn` over an explicit list `ks : List α` in `Option`,
+proven by direct structural induction on `ks`. -/
+theorem Sim.forInList {α τ σ : Type}
+    {R_inv : List α → τ → σ → Prop}
+    {R_done : τ → σ → Prop}
+    {StepYield : α → τ → τ → Prop}
+    {StepDone : α → τ → τ → Prop}
+    {StepFail : α → τ → Prop}
+    {LoopSucc : List α → τ → τ → Prop}
+    {LoopFail : List α → τ → Prop}
+    {body_tgt : α → σ → Option (ForInStep σ)}
+    (hstep : ∀ a as, Sim (R_inv (a :: as)) (LoopStepRel (R_inv as) R_done)
+      (LoopStepSucc (StepYield a) (StepDone a)) (StepFail a) (body_tgt a))
+    (hNilSucc : ∀ t s t', R_inv [] t s → LoopSucc [] t t' → t' = t)
+    (hNilDone : ∀ t s, R_inv [] t s → R_done t s)
+    (hNilFail : ∀ t s, R_inv [] t s → ¬ LoopFail [] t)
+    (hConsSucc : ∀ a as t s t', R_inv (a :: as) t s → LoopSucc (a :: as) t t' →
+      StepDone a t t' ∨ ∃ t_mid, StepYield a t t_mid ∧ LoopSucc as t_mid t')
+    (hConsFail : ∀ a as t s, R_inv (a :: as) t s → LoopFail (a :: as) t →
+      StepFail a t ∨ ∃ t_mid, StepYield a t t_mid ∧ LoopFail as t_mid)
+    (ks : List α) :
+    Sim (R_inv ks) R_done (LoopSucc ks) (LoopFail ks) (fun s => forIn ks s body_tgt) := by
+  induction ks with
+  | nil =>
+    intro t s hrel
+    constructor
+    · intro t' hsucc
+      have heq := hNilSucc t s t' hrel hsucc
+      rw [heq]
+      exact ⟨s, rfl, hNilDone t s hrel⟩
+    · intro hfail
+      exact False.elim (hNilFail t s hrel hfail)
+  | cons a as ih =>
+    intro t s hrel
+    have ⟨hs, hf⟩ := hstep a as t s hrel
+    constructor
+    · intro t' hsucc
+      rcases hConsSucc a as t s t' hrel hsucc with hdone | ⟨t_mid, hyield, hrest⟩
+      · rcases hs (.inr t') hdone with ⟨res, hbody, hrel_res⟩
+        cases res with
+        | yield _ => exact False.elim hrel_res
+        | done s' =>
+          exact ⟨s', by simp [List.forIn_cons, hbody], hrel_res⟩
+      · rcases hs (.inl t_mid) hyield with ⟨res, hbody, hrel_res⟩
+        cases res with
+        | done _ => exact False.elim hrel_res
+        | yield s_mid =>
+          rcases (ih t_mid s_mid hrel_res).1 t' hrest with ⟨s', htail, hdone_res⟩
+          exact ⟨s', by simp [List.forIn_cons, hbody, htail], hdone_res⟩
+    · intro hfail
+      rcases hConsFail a as t s hrel hfail with hsf | ⟨t_mid, hyield, hrest⟩
+      · simp [List.forIn_cons, hf hsf]
+      · rcases hs (.inl t_mid) hyield with ⟨res, hbody, hrel_res⟩
+        cases res with
+        | done _ => exact False.elim hrel_res
+        | yield s_mid =>
+          simp [List.forIn_cons, hbody, (ih t_mid s_mid hrel_res).2 hrest]
+
+/-- Helper equating `forIn [:n]` to `forIn (List.range n)` in `Option`. -/
+theorem forIn_range_eq_list_range {σ : Type} (n : Nat) (s : σ)
+    (f : Nat → σ → Option (ForInStep σ)) :
+    forIn [:n] s f = forIn (List.range n) s f := by
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  simp [List.range_eq_range']
+
+/-- Forward simulation rule for Velvet 2's `for _x_idx in [:n]`
+(`Loop.Gadget.forInPureWithInvAndDone`), parameterized by remaining range suffixes
+`List.range' k (n - k)`. -/
+theorem Sim.forInRange {τ σ : Type}
+    {n : Nat}
+    {R_inv : List Nat → τ → σ → Prop}
+    {R_done : τ → σ → Prop}
+    {StepYield : Nat → τ → τ → Prop}
+    {StepDone : Nat → τ → τ → Prop}
+    {StepFail : Nat → τ → Prop}
+    {LoopSucc : List Nat → τ → τ → Prop}
+    {LoopFail : List Nat → τ → Prop}
+    {body_tgt : Nat → σ → Option (ForInStep σ)}
+    {inv_v : List Nat → Nat → List Nat → σ → Prop}
+    {done_v : List Nat → σ → Prop}
+    (hstep : ∀ a as, Sim (R_inv (a :: as)) (LoopStepRel (R_inv as) R_done)
+      (LoopStepSucc (StepYield a) (StepDone a)) (StepFail a) (body_tgt a))
+    (hNilSucc : ∀ t s t', R_inv [] t s → LoopSucc [] t t' → t' = t)
+    (hNilDone : ∀ t s, R_inv [] t s → R_done t s)
+    (hNilFail : ∀ t s, R_inv [] t s → ¬ LoopFail [] t)
+    (hConsSucc : ∀ a as t s t', R_inv (a :: as) t s → LoopSucc (a :: as) t t' →
+      StepDone a t t' ∨ ∃ t_mid, StepYield a t t_mid ∧ LoopSucc as t_mid t')
+    (hConsFail : ∀ a as t s, R_inv (a :: as) t s → LoopFail (a :: as) t →
+      StepFail a t ∨ ∃ t_mid, StepYield a t t_mid ∧ LoopFail as t_mid) :
+    Sim (R_inv (List.range n)) R_done (LoopSucc (List.range n)) (LoopFail (List.range n))
+      (fun s => Loop.Gadget.forInPureWithInvAndDone [:n] s body_tgt inv_v done_v) := by
+  apply Sim.congr_target (p₁ := fun s => forIn (List.range n) s body_tgt)
+  · intro s
+    unfold Loop.Gadget.forInPureWithInvAndDone
+    exact (forIn_range_eq_list_range n s body_tgt).symm
+  · exact Sim.forInList hstep hNilSucc hNilDone hNilFail hConsSucc hConsFail (List.range n)
 
 /-- Unpack a lattice meet `p ⊓ q` on `Prop` into `p ∧ q`. -/
 theorem prop_meet_elim {p q : Prop} (h : p ⊓ q) : p ∧ q :=

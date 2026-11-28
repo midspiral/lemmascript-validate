@@ -51,43 +51,46 @@ def isSortedAST : Stmt :=
 
 /-! ## 3. Auto-generated Translation Validation Certificate -/
 
-abbrev R_in (arr : Array Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
+abbrev R_in (arr : Array Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
   ((arr.size : Int) > 0)
 
-abbrev R_pre_1 (arr : Array Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "result" = some (.bool true) ∧
+abbrev R_pre_1 (arr : Array Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "result" = some (.bool true) ∧
   ((arr.size : Int) > 0)
 
-abbrev R_loop (arr : Array Int) (env : Env) (s : Bool × Nat) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "result" = some (.bool s.1) ∧
-  env.get? "i" = some (.int ↑s.2) ∧
+abbrev R_loop (arr : Array Int) (st : State) (s : Bool × Nat) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "result" = some (.bool s.1) ∧
+  st.env.get? "i" = some (.int ↑s.2) ∧
   ((arr.size : Int) > 0) ∧
   ((s.2 : Int) < (arr.size : Int))
 
 /-- Auto-generated forward-simulation certificate for `isSorted`. -/
 theorem isSorted_sim (arr : Array Int) :
-    tsFuncSim (R_in arr) (fun v r => v = .bool r)
+    tsFuncSim (R_in arr) (fun vh r => vh.1 = .bool r)
       isSortedAST (fun _ => isSorted arr) := by
   have h_pre_1 : tsStmtSim (R_in arr) (R_pre_1 arr) (.letDecl "result" (.boolLit true)) (fun _ => pure ()) := by
     apply ts_letDecl; ts_leaf
   have h_pre_2 : tsStmtSim (R_pre_1 arr) (R_loop arr) (.letDecl "i" (.intLit 0)) (fun _ => pure (true, (0 : Nat))) := by
     apply ts_letDecl; ts_leaf
-  have hb_1 : tsStmtSim (fun env (s : Bool × Nat) => (fun env (s : Bool × Nat) => R_loop arr env s ∧ ((s.2 + (1 : Nat)) < arr.size)) env s ∧ (arr[s.2]! > arr[(s.2 + (1 : Nat))]!)) (R_loop arr) (.assign "result" (.boolLit false)) (fun (s : Bool × Nat) => pure (false, s.2)) := by
+  have hb_1 : tsStmtSim (fun st (s : Bool × Nat) => (fun st (s : Bool × Nat) => R_loop arr st s ∧ ((s.2 + (1 : Nat)) < arr.size)) st s ∧ (arr[s.2]! > arr[(s.2 + (1 : Nat))]!)) (R_loop arr) (.assign "result" (.boolLit false)) (fun (s : Bool × Nat) => pure (false, s.2)) := by
     apply ts_assign <;> ts_leaf
-  have hb_2 : tsLoopBodySim (R_loop arr) (fun env (s : Bool × Nat) => R_loop arr env s ∧ ((s.2 + (1 : Nat)) < arr.size)) (R_loop arr) .breakStmt (fun s => pure (.done s)) := by
+  have hb_2 : tsLoopBodySim (R_loop arr) (fun st (s : Bool × Nat) => R_loop arr st s ∧ ((s.2 + (1 : Nat)) < arr.size)) (R_loop arr) .breakStmt (fun s => pure (.done s)) := by
     apply ts_break_step; ts_leaf
   have hb_3 := ts_seq_step (hnj := rfl) hb_1 hb_2
-  have hb_4_els : tsLoopBodySim (fun env (s : Bool × Nat) => (fun env (s : Bool × Nat) => R_loop arr env s ∧ ((s.2 + (1 : Nat)) < arr.size)) env s ∧ ¬ (arr[s.2]! > arr[(s.2 + (1 : Nat))]!)) (fun env (s : Bool × Nat) => R_loop arr env s ∧ ((s.2 + (1 : Nat)) < arr.size)) (R_loop arr) .skip (fun s => pure (.yield s)) := by
+  have hb_4_els : tsLoopBodySim (fun st (s : Bool × Nat) => (fun st (s : Bool × Nat) => R_loop arr st s ∧ ((s.2 + (1 : Nat)) < arr.size)) st s ∧ ¬ (arr[s.2]! > arr[(s.2 + (1 : Nat))]!)) (fun st (s : Bool × Nat) => R_loop arr st s ∧ ((s.2 + (1 : Nat)) < arr.size)) (R_loop arr) .skip (fun s => pure (.yield s)) := by
     apply ts_skip_step; ts_leaf
-  have hb_4 : tsLoopBodySim (fun env (s : Bool × Nat) => R_loop arr env s ∧ ((s.2 + (1 : Nat)) < arr.size)) (fun env (s : Bool × Nat) => R_loop arr env s ∧ ((s.2 + (1 : Nat)) < arr.size)) (R_loop arr) (.ite (.binop .gt (.arrIdx (.var "arr") (.var "i")) (.arrIdx (.var "arr") (.binop .add (.var "i") (.intLit 1)))) (.seq (.assign "result" (.boolLit false)) .breakStmt) .skip) (fun (s : Bool × Nat) => if (arr[s.2]! > arr[(s.2 + (1 : Nat))]!) then (fun (s : Bool × Nat) => (fun (s : Bool × Nat) => pure (false, s.2)) s >>= fun s' => pure (.done s')) s else pure (.yield s)) := by
+  have hb_4 : tsLoopBodySim (fun st (s : Bool × Nat) => R_loop arr st s ∧ ((s.2 + (1 : Nat)) < arr.size)) (fun st (s : Bool × Nat) => R_loop arr st s ∧ ((s.2 + (1 : Nat)) < arr.size)) (R_loop arr) (.ite (.binop .gt (.arrIdx (.var "arr") (.var "i")) (.arrIdx (.var "arr") (.binop .add (.var "i") (.intLit 1)))) (.seq (.assign "result" (.boolLit false)) .breakStmt) .skip) (fun (s : Bool × Nat) => if (arr[s.2]! > arr[(s.2 + (1 : Nat))]!) then (fun (s : Bool × Nat) => (fun (s : Bool × Nat) => pure (false, s.2)) s >>= fun s' => pure (.done s')) s else pure (.yield s)) := by
     apply ts_ite_step (c_tgt := fun (s : Bool × Nat) => (arr[s.2]! > arr[(s.2 + (1 : Nat))]!))
     · ts_leaf
     · exact hb_3
     · exact hb_4_els
-  have hb_5_st : tsStmtSim (fun env (s : Bool × Nat) => R_loop arr env s ∧ ((s.2 + (1 : Nat)) < arr.size)) (R_loop arr) (.assign "i" (.binop .add (.var "i") (.intLit 1))) (fun (s : Bool × Nat) => pure (s.1, (s.2 + (1 : Nat)))) := by
+  have hb_5_st : tsStmtSim (fun st (s : Bool × Nat) => R_loop arr st s ∧ ((s.2 + (1 : Nat)) < arr.size)) (R_loop arr) (.assign "i" (.binop .add (.var "i") (.intLit 1))) (fun (s : Bool × Nat) => pure (s.1, (s.2 + (1 : Nat)))) := by
     apply ts_assign <;> ts_leaf
   have hb_5 := ts_cont_step (R_d := (R_loop arr)) (hnj := rfl) hb_5_st
   have hb_6 := ts_seq_step_brk hb_4 hb_5
@@ -99,7 +102,7 @@ theorem isSorted_sim (arr : Array Int) :
     (by ts_leaf)
     hb_6
     (by ts_leaf)
-  have h_ret : tsFuncSim (R_loop arr) (fun v r => v = .bool r)
+  have h_ret : tsFuncSim (R_loop arr) (fun vh r => vh.1 = .bool r)
       (.ret (.var "result")) (fun (s : Bool × Nat) => pure s.1) := by
     apply ts_ret; ts_leaf
   have h_chain := ts_seq_func (hnj := rfl) h_while h_ret
@@ -116,23 +119,23 @@ theorem isSorted_sim (arr : Array Int) :
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 
 theorem isSorted_ts_sound (arr : Array Int) (hreq_1 : arr.size > 0) :
-    ¬ FuncFail isSortedAST [("arr", .arr arr)] ∧
-    ∀ v, FuncRet isSortedAST [("arr", .arr arr)] v →
-      ∃ res : Bool, v = .bool res ∧
+    ¬ FuncFail isSortedAST { env := [("arr", .arrRef 0)], heap := #[arr] } ∧
+    ∀ vh, FuncRet isSortedAST { env := [("arr", .arrRef 0)], heap := #[arr] } vh →
+      ∃ res : Bool, vh.1 = .bool res ∧
         (res = true → ∀ k : Nat, k + 1 < arr.size → arr[k]! ≤ arr[k + 1]!) ∧
         (res = false → ∃ k : Nat, k + 1 < arr.size ∧ arr[k]! > arr[k + 1]!) := by
   have hvelvet := isSorted.spec arr
   have hsound := Sim.sound_of_triple
     (s₀ := ())
-    (t₀ := [("arr", .arr arr)])
+    (t₀ := { env := [("arr", .arrRef 0)], heap := #[arr] })
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (isSorted_sim arr)
     (by simp [Named.mk_eq]; exact hreq_1)
     (by simp [R_in, Env.get?]; omega)
   refine ⟨hsound.1, ?_⟩
-  intro v hret
-  rcases hsound.2 v hret with ⟨res, hpost, hveq⟩
+  intro vh hret
+  rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
   have ⟨he1, he2⟩ := prop_meet_elim hpost
   simp [Named.mk_eq] at he1 he2
   exact ⟨res, hveq, he1, he2⟩

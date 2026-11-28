@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Differential conformance tester (Gap 1: Node.js runtime <-> Lean TSCore semantics)
- * across all 5 auto-validated LemmaScript examples.
+ * across all 11 validated LemmaScript functions + the live-alias counterexample.
  */
 
 import { spawnSync } from "node:child_process";
@@ -19,9 +19,18 @@ function loadTsFn(filePath, fnName) {
   let src = readFileSync(filePath, "utf8");
   src = src
     .replace(/export\s+function/g, "function")
+    .replace(/:\s*\(number\s*\|\s*undefined\)\[\]/g, "")
+    .replace(/:\s*number\s*\|\s*null\s*\|\s*undefined/g, "")
+    .replace(/:\s*number\s*\|\s*null/g, "")
+    .replace(/:\s*number\s*\|\s*undefined/g, "")
+    .replace(/:\s*number\[\]\[\]/g, "")
     .replace(/:\s*number\[\]/g, "")
+    .replace(/:\s*Item\[\]/g, "")
     .replace(/:\s*number/g, "")
-    .replace(/:\s*boolean/g, "");
+    .replace(/:\s*boolean/g, "")
+    .replace(/^type\s+.*$/gm, "")
+    .replace(/^interface\s+.*$/gm, "")
+    .replace(/\]!/g, "]");
   const sandbox = { Math };
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { filename: filePath });
@@ -30,7 +39,7 @@ function loadTsFn(filePath, fnName) {
 
 function runLean(args) {
   const res = spawnSync(tscEvalBin, args, { encoding: "utf8" });
-  if (res.status !== 0) throw new Error(`tsc-eval failed: ${res.stderr}`);
+  if (res.status !== 0) throw new Error(`tsc-eval failed for ${args}: ${res.stderr}`);
   return res.stdout.trim();
 }
 
@@ -52,12 +61,31 @@ const fns = {
   maxElement: loadTsFn(path.join(examplesDir, "maxElement.ts"), "maxElement"),
   isSorted: loadTsFn(path.join(examplesDir, "isSorted.ts"), "isSorted"),
   binarySearch: loadTsFn(path.join(examplesDir, "binarySearch.ts"), "binarySearch"),
+  arrayContains: loadTsFn(path.join(examplesDir, "arrayContains.ts"), "arrayContains"),
+  countOdds: loadTsFn(path.join(examplesDir, "forContinue.ts"), "countOdds"),
+  classifyNullish: loadTsFn(path.join(examplesDir, "nullish.ts"), "classifyNullish"),
+  defaultNullish: loadTsFn(path.join(examplesDir, "nullish.ts"), "defaultNullish"),
+  incrementNullish: loadTsFn(path.join(examplesDir, "nullish.ts"), "incrementNullish"),
+  swap: loadTsFn(path.join(examplesDir, "swap.ts"), "swap"),
+  liveAliasSwap: (arr, i, j) => {
+    let result = arr;
+    result[i] = result[j];
+    result[j] = arr[i];
+    return result;
+  },
 };
+
+function formatJsVal(v) {
+  if (Array.isArray(v)) return `OK:[${v.join(",")}]`;
+  if (v === null) return "OK:null";
+  if (v === undefined) return "OK:undefined";
+  return `OK:${v}`;
+}
 
 let passed = 0;
 let failed = 0;
 function check(label, jsVal, leanArgs) {
-  const jsOut = `OK:${jsVal}`;
+  const jsOut = formatJsVal(jsVal);
   const leanOut = runLean(leanArgs);
   if (jsOut !== leanOut) {
     console.error(`MISMATCH ${label}: Node=${jsOut}, Lean=${leanOut}`);
@@ -83,14 +111,14 @@ for (let i = 0; i < 50; i++) {
   check(`linearSearch([${arr}],${target})`, fns.linearSearch(arr, target), ["linearSearch", arr.join(","), `${target}`]);
 }
 
-// 3. maxElement (50 cases, nonempty per requires)
+// 3. maxElement (50 cases)
 for (let i = 0; i < 50; i++) {
   const len = randInt(1, 20);
   const arr = Array.from({ length: len }, () => randInt(-100, 100));
   check(`maxElement([${arr}])`, fns.maxElement(arr), ["maxElement", arr.join(",")]);
 }
 
-// 4. isSorted (50 cases, nonempty per requires, mix sorted & unsorted)
+// 4. isSorted (50 cases)
 for (let i = 0; i < 50; i++) {
   const len = randInt(1, 20);
   const arr = Array.from({ length: len }, () => randInt(-20, 20));
@@ -98,7 +126,7 @@ for (let i = 0; i < 50; i++) {
   check(`isSorted([${arr}])`, fns.isSorted(arr), ["isSorted", arr.join(",")]);
 }
 
-// 5. binarySearch (50 cases, sorted per requires)
+// 5. binarySearch (50 cases)
 for (let i = 0; i < 50; i++) {
   const len = randInt(0, 25);
   const arr = Array.from({ length: len }, () => randInt(-40, 40)).sort((a, b) => a - b);
@@ -106,5 +134,47 @@ for (let i = 0; i < 50; i++) {
   check(`binarySearch([${arr}],${target})`, fns.binarySearch(arr, target), ["binarySearch", arr.join(","), `${target}`]);
 }
 
-console.log(`Differential testing (5 examples): ${passed} passed, ${failed} failed.`);
+// 6. arrayContains (50 cases — Frontier 1A: for..of)
+for (let i = 0; i < 50; i++) {
+  const len = randInt(0, 20);
+  const arr = Array.from({ length: len }, () => randInt(-20, 20));
+  const target = len > 0 && rng() < 0.6 ? arr[randInt(0, len - 1)] : randInt(-25, 25);
+  check(`arrayContains([${arr}],${target})`, fns.arrayContains(arr, target), ["arrayContains", arr.join(","), `${target}`]);
+}
+
+// 7. countOdds (50 cases — Frontier 1B: C-style for + continue + negative % Int.tmod)
+for (let i = 0; i < 50; i++) {
+  const len = randInt(0, 25);
+  const arr = Array.from({ length: len }, () => randInt(-30, 30));
+  check(`countOdds([${arr}])`, fns.countOdds(arr), ["countOdds", arr.join(",")]);
+}
+
+// 8–10. Nullish suite (Frontier 2: null ≠ undefined, 0 ?? fallback === 0, narrowing)
+const nullishInputs = [null, undefined, 0, -1, 1, -42, 99, ...Array.from({ length: 13 }, () => randInt(-100, 100))];
+for (const v of nullishInputs) {
+  const arg = v === null ? "null" : v === undefined ? "undefined" : `${v}`;
+  check(`classifyNullish(${arg})`, fns.classifyNullish(v), ["classifyNullish", arg]);
+  const fb = randInt(-50, 50);
+  check(`defaultNullish(${arg},${fb})`, fns.defaultNullish(v, fb), ["defaultNullish", arg, `${fb}`]);
+  check(`incrementNullish(${arg})`, fns.incrementNullish(v), ["incrementNullish", arg]);
+}
+
+// 11. swap (50 cases — Frontier 3: mutable heap-aliased arrays, including i === j)
+for (let k = 0; k < 50; k++) {
+  const len = randInt(1, 15);
+  const arr = Array.from({ length: len }, () => randInt(-50, 50));
+  const i = randInt(0, len - 1);
+  const j = k % 5 === 0 ? i : randInt(0, len - 1);
+  check(`swap([${arr}],${i},${j})`, fns.swap([...arr], i, j), ["swap", arr.join(","), `${i}`, `${j}`]);
+}
+
+// 12. liveAliasSwap (10 cases — confirms Node.js AND TSCore agree on live aliasing!)
+for (let k = 0; k < 10; k++) {
+  const arr = k === 0 ? [10, 20] : Array.from({ length: randInt(2, 8) }, () => randInt(-20, 20));
+  const i = k === 0 ? 0 : randInt(0, arr.length - 1);
+  const j = k === 0 ? 1 : randInt(0, arr.length - 1);
+  check(`liveAliasSwap([${arr}],${i},${j})`, fns.liveAliasSwap([...arr], i, j), ["liveAliasSwap", arr.join(","), `${i}`, `${j}`]);
+}
+
+console.log(`Differential testing (11 validated functions + liveAliasSwap): ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

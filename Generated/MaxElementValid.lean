@@ -50,37 +50,40 @@ def maxElementAST : Stmt :=
 
 /-! ## 3. Auto-generated Translation Validation Certificate -/
 
-abbrev R_in (arr : Array Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
+abbrev R_in (arr : Array Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
   ((arr.size : Int) > 0)
 
-abbrev R_pre_1 (arr : Array Int) (env : Env) (_ : Unit) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "max" = some (.int arr[((0 : Int)).toNat]!) ∧
+abbrev R_pre_1 (arr : Array Int) (st : State) (_ : Unit) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "max" = some (.int arr[((0 : Int)).toNat]!) ∧
   ((arr.size : Int) > 0)
 
-abbrev R_loop (arr : Array Int) (env : Env) (s : Int × Nat) : Prop :=
-  env.get? "arr" = some (.arr arr) ∧
-  env.get? "max" = some (.int s.1) ∧
-  env.get? "i" = some (.int ↑s.2) ∧
+abbrev R_loop (arr : Array Int) (st : State) (s : Int × Nat) : Prop :=
+  st.env.get? "arr" = some (.arrRef 0) ∧
+  st.heap[0]? = some arr ∧
+  st.env.get? "max" = some (.int s.1) ∧
+  st.env.get? "i" = some (.int ↑s.2) ∧
   ((arr.size : Int) > 0) ∧
   (1 ≤ (s.2 : Int)) ∧
   ((s.2 : Int) ≤ (arr.size : Int))
 
 /-- Auto-generated forward-simulation certificate for `maxElement`. -/
 theorem maxElement_sim (arr : Array Int) :
-    tsFuncSim (R_in arr) (fun v r => v = .int r)
+    tsFuncSim (R_in arr) (fun vh r => vh.1 = .int r)
       maxElementAST (fun _ => maxElement arr) := by
   have h_pre_1 : tsStmtSim (R_in arr) (R_pre_1 arr) (.letDecl "max" (.arrIdx (.var "arr") (.intLit 0))) (fun _ => pure ()) := by
     apply ts_letDecl; ts_leaf
   have h_pre_2 : tsStmtSim (R_pre_1 arr) (R_loop arr) (.letDecl "i" (.intLit 1)) (fun _ => pure (arr[((0 : Int)).toNat]!, (1 : Nat))) := by
     apply ts_letDecl; ts_leaf
-  have hb_1 : tsStmtSim (fun env (s : Int × Nat) => R_loop arr env s ∧ (s.2 < arr.size)) (fun env (s : Int × Nat) => R_loop arr env s ∧ (s.2 < arr.size)) (.ite (.binop .gt (.arrIdx (.var "arr") (.var "i")) (.var "max")) (.assign "max" (.arrIdx (.var "arr") (.var "i"))) .skip) (fun (s : Int × Nat) => if (arr[s.2]! > s.1) then pure (arr[s.2]!, s.2) else pure s) := by
+  have hb_1 : tsStmtSim (fun st (s : Int × Nat) => R_loop arr st s ∧ (s.2 < arr.size)) (fun st (s : Int × Nat) => R_loop arr st s ∧ (s.2 < arr.size)) (.ite (.binop .gt (.arrIdx (.var "arr") (.var "i")) (.var "max")) (.assign "max" (.arrIdx (.var "arr") (.var "i"))) .skip) (fun (s : Int × Nat) => if (arr[s.2]! > s.1) then pure (arr[s.2]!, s.2) else pure s) := by
     apply ts_ite_cont (c_tgt := fun (s : Int × Nat) => (arr[s.2]! > s.1))
     · ts_leaf
     · apply ts_assign <;> ts_leaf
     · apply Sim.cons ts_skip (fun _ _ h => h.1) (fun _ _ h => h) (fun _ h => h) (fun _ _ _ _ h _ => h)
-  have hb_2_st : tsStmtSim (fun env (s : Int × Nat) => R_loop arr env s ∧ (s.2 < arr.size)) (R_loop arr) (.assign "i" (.binop .add (.var "i") (.intLit 1))) (fun (s : Int × Nat) => pure (s.1, (s.2 + (1 : Nat)))) := by
+  have hb_2_st : tsStmtSim (fun st (s : Int × Nat) => R_loop arr st s ∧ (s.2 < arr.size)) (R_loop arr) (.assign "i" (.binop .add (.var "i") (.intLit 1))) (fun (s : Int × Nat) => pure (s.1, (s.2 + (1 : Nat)))) := by
     apply ts_assign <;> ts_leaf
   have hb_2 := ts_cont_step (R_d := (R_loop arr)) (hnj := rfl) hb_2_st
   have hb_3 := ts_seq_step (hnj := rfl) hb_1 hb_2
@@ -92,7 +95,7 @@ theorem maxElement_sim (arr : Array Int) :
     (by ts_leaf)
     hb_3
     (by ts_leaf)
-  have h_ret : tsFuncSim (R_loop arr) (fun v r => v = .int r)
+  have h_ret : tsFuncSim (R_loop arr) (fun vh r => vh.1 = .int r)
       (.ret (.var "max")) (fun (s : Int × Nat) => pure s.1) := by
     apply ts_ret; ts_leaf
   have h_chain := ts_seq_func (hnj := rfl) h_while h_ret
@@ -109,23 +112,23 @@ theorem maxElement_sim (arr : Array Int) :
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 
 theorem maxElement_ts_sound (arr : Array Int) (hreq_1 : arr.size > 0) :
-    ¬ FuncFail maxElementAST [("arr", .arr arr)] ∧
-    ∀ v, FuncRet maxElementAST [("arr", .arr arr)] v →
-      ∃ res : Int, v = .int res ∧
+    ¬ FuncFail maxElementAST { env := [("arr", .arrRef 0)], heap := #[arr] } ∧
+    ∀ vh, FuncRet maxElementAST { env := [("arr", .arrRef 0)], heap := #[arr] } vh →
+      ∃ res : Int, vh.1 = .int res ∧
         (∀ k : Nat, k < arr.size → arr[k]! ≤ res) ∧
         (∃ k : Nat, k < arr.size ∧ arr[k]! = res) := by
   have hvelvet := maxElement.spec arr
   have hsound := Sim.sound_of_triple
     (s₀ := ())
-    (t₀ := [("arr", .arr arr)])
+    (t₀ := { env := [("arr", .arrRef 0)], heap := #[arr] })
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (maxElement_sim arr)
     (by simp [Named.mk_eq]; exact hreq_1)
     (by simp [R_in, Env.get?]; omega)
   refine ⟨hsound.1, ?_⟩
-  intro v hret
-  rcases hsound.2 v hret with ⟨res, hpost, hveq⟩
+  intro vh hret
+  rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
   have ⟨he1, he2⟩ := prop_meet_elim hpost
   simp [Named.mk_eq] at he1 he2
   exact ⟨res, hveq, he1, he2⟩

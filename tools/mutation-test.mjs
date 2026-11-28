@@ -15,19 +15,105 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+const MAX_CONCURRENCY = Math.max(1, Math.min(4, availableParallelism()));
+
+async function mapLimit(items, limit, fn) {
+  const results = new Array(items.length);
+  let nextIdx = 0;
+  async function worker() {
+    while (true) {
+      const i = nextIdx++;
+      if (i >= items.length) return;
+      results[i] = await fn(items[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return results;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-/** Keep everything through `*_sim` (dropping `prove_correct`, `*_ts_sound`, and Section 5)
- *  so we isolate whether `*_sim` itself catches the translator bug! */
-function isolateSimOnly(src) {
-  return src
-    .replace(/prove_correct[\s\S]*?(?=\/-! ## 2\.)/g, "")
-    .replace(/\/-! ## 4\. End-to-End Soundness Theorem[\s\S]*?(?=end Generated\.)/, "");
+/** Parse section offsets (`/-! ## 1.`, `## 2.`, `## 3.`, `## 4.`, `end Generated.`)
+ *  so stripping never touches comments outside Section 1 or fails silently. */
+function findSections(src, label) {
+  const idx1 = src.indexOf("/-! ## 1.");
+  const idx2 = src.indexOf("/-! ## 2.");
+  const idx3 = src.indexOf("/-! ## 3.");
+  const idx4 = src.indexOf("/-! ## 4.");
+  const idxEnd = src.lastIndexOf("end Generated.");
+  if (idx1 < 0 || idx2 <= idx1 || idx3 <= idx2 || idx4 <= idx3 || idxEnd <= idx4) {
+    throw new Error(
+      `Missing expected section headers in ${label} (##1=${idx1}, ##2=${idx2}, ##3=${idx3}, ##4=${idx4}, end=${idxEnd})`
+    );
+  }
+  return { idx1, idx2, idx3, idx4, idxEnd };
+}
+
+/** Keep everything through `*_sim` (dropping `prove_correct` inside Section 1,
+ *  plus Section 4+ soundness/refutation theorems) so we isolate whether `*_sim`
+ *  itself catches the translator bug! */
+function isolateSimOnly(src, label) {
+  const { idx1, idx2, idx4, idxEnd } = findSections(src, label);
+  const sec1 = src.slice(idx1, idx2);
+  const proveMatch = sec1.match(/^prove_correct\b/m);
+  if (!proveMatch || proveMatch.index === undefined) {
+    throw new Error(`No top-level \`prove_correct\` found in Section 1 of ${label}`);
+  }
+  const sec1NoProof = sec1.slice(0, proveMatch.index);
+  const prefix = src.slice(0, idx1) + sec1NoProof;
+  const simStartLine = prefix.split("\n").length;
+  const text = prefix + src.slice(idx2, idx4) + src.slice(idxEnd);
+  const sec3Offset = text.indexOf("/-! ## 3.");
+  const sec3StartLine = text.slice(0, sec3Offset).split("\n").length;
+  return { text, simStartLine, sec3StartLine };
+}
+
+/** Keep only Section 1 (Velvet method + `prove_correct`) to test whether Velvet's
+ *  own verifier still accepts a mutated translation. */
+function isolateVelvetOnly(src, label) {
+  const { idx2, idxEnd } = findSections(src, label);
+  return src.slice(0, idx2) + src.slice(idxEnd);
+}
+
+const SYNTAX_OR_ENV_RE =
+  /unterminated comment|unexpected token|expected token|unexpected end of input|invalid syntax|unknown module prefix|bad import|unknown identifier|unknown constant|unknown tactic/i;
+
+/** Classify a Lean run on `simOnly` text: distinguish genuine `*_sim` proof
+ *  rejections (errors strictly inside Section 3 with no syntax/timeout faults)
+ *  from broken harnesses, syntax errors, elaboration errors in Section 1/2, or timeouts. */
+function classifySimResult(res, filePath, sec3StartLine) {
+  if (res.timedOut) {
+    return { kind: "timeout", detail: "Lean timed out before completing *_sim check" };
+  }
+  if (res.status === 0) {
+    return { kind: "escaped", detail: "Lean exited 0 (proof accepted mutated translation)" };
+  }
+  const combined = `${res.stdout}\n${res.stderr}`;
+  const syntaxHit = combined.match(SYNTAX_OR_ENV_RE);
+  if (syntaxHit) {
+    return { kind: "syntax_error", detail: `Lean reported syntax/env error (${syntaxHit[0]}): ${combined.trim().split("\n")[0]}` };
+  }
+  const escapedPath = filePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const errLines = [...combined.matchAll(new RegExp(`${escapedPath}:(\\d+):\\d+:\\s*error:(.*)`, "g"))].map((m) => ({
+    line: Number(m[1]),
+    msg: m[2].trim(),
+  }));
+  if (errLines.length === 0) {
+    return { kind: "unknown_failure", detail: `Non-zero exit (${res.status}) without Lean error diagnostics: ${combined.trim().slice(0, 200)}` };
+  }
+  const preSimErr = errLines.find((e) => e.line < sec3StartLine);
+  if (preSimErr) {
+    return {
+      kind: "pre_sim_error",
+      detail: `Error at line ${preSimErr.line} (before Section 3 at line ${sec3StartLine}): ${preSimErr.msg}`,
+    };
+  }
+  return { kind: "proof_rejected", detail: `line ${errLines[0].line}: ${errLines[0].msg}` };
 }
 
 function runLeanAsync(leanBin, file, leanPath) {
@@ -41,13 +127,15 @@ function runLeanAsync(leanBin, file, leanPath) {
     let stderr = "";
     child.stdout.on("data", (d) => (stdout += d));
     child.stderr.on("data", (d) => (stderr += d));
+    let timedOut = false;
     const timer = setTimeout(() => {
+      timedOut = true;
       child.kill("SIGKILL");
-      resolve({ status: -1, stdout, stderr: stderr + "\n[timeout]" });
-    }, 30000);
+      resolve({ status: -1, timedOut: true, stdout, stderr: stderr + "\n[timeout]" });
+    }, 90000);
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve({ status: code ?? 1, stdout, stderr });
+      if (!timedOut) resolve({ status: code ?? 1, timedOut: false, stdout, stderr });
     });
   });
 }
@@ -206,50 +294,76 @@ const leanBin = spawnSync("lake", ["env", "which", "lean"], { cwd: repoRoot, enc
 const workDir = mkdtempSync(path.join(tmpdir(), "ls-validate-mut-"));
 
 try {
-  const results = await Promise.all(
-    mutations.map(async (m, idx) => {
-      const orig = readFileSync(path.join(repoRoot, m.file), "utf8");
-      let mutatedFull = orig.replace(m.find, m.replace);
-      if (mutatedFull === orig) {
-        throw new Error(`Mutation pattern did not match in ${m.file}: ${m.name}`);
+  // 1. Verify EVERY unmodified control module passes `isolateSimOnly` cleanly.
+  const uniqueFiles = [...new Set(mutations.map((m) => m.file))];
+  const controlResults = await mapLimit(uniqueFiles, MAX_CONCURRENCY, async (file, idx) => {
+    const orig = readFileSync(path.join(repoRoot, file), "utf8");
+    const { text } = isolateSimOnly(orig, `${file} (control)`);
+    const cf = path.join(workDir, `control_${idx}.lean`);
+    writeFileSync(cf, text, "utf8");
+    const res = await runLeanAsync(leanBin, cf, leanPath);
+    return { file, res };
+  });
+  const failedControls = controlResults.filter((c) => c.res.status !== 0);
+  if (failedControls.length > 0) {
+    for (const c of failedControls) {
+      console.error(`CONTROL FAILED | ${c.file}\n${c.res.stdout}\n${c.res.stderr}`);
+    }
+    throw new Error(`${failedControls.length}/${uniqueFiles.length} unmodified control(s) failed isolateSimOnly`);
+  }
+  console.log(`Controls: ${uniqueFiles.length}/${uniqueFiles.length} unmodified modules passed *_sim cleanly.\n`);
+
+  // 2. Run all mutated translations and verify each is rejected by `*_sim` itself
+  //    (not by a syntax error, pre-Section-3 elaboration error, or timeout).
+  const results = await mapLimit(mutations, MAX_CONCURRENCY, async (m, idx) => {
+    const orig = readFileSync(path.join(repoRoot, m.file), "utf8");
+    let mutatedFull = orig.replace(m.find, m.replace);
+    if (mutatedFull === orig) {
+      throw new Error(`Mutation pattern did not match in ${m.file}: ${m.name}`);
+    }
+    if (m.alsoReplace) {
+      const before = mutatedFull;
+      mutatedFull = mutatedFull.replace(m.alsoReplace.find, m.alsoReplace.replace);
+      if (mutatedFull === before) {
+        throw new Error(`Secondary pattern did not match in ${m.file}: ${m.name}`);
       }
-      if (m.alsoReplace) {
-        const before = mutatedFull;
-        mutatedFull = mutatedFull.replace(m.alsoReplace.find, m.alsoReplace.replace);
-        if (mutatedFull === before) {
-          throw new Error(`Secondary pattern did not match in ${m.file}: ${m.name}`);
-        }
+    }
+    if (m.checkVelvetStillPasses) {
+      const velvetOnly = isolateVelvetOnly(mutatedFull, m.name);
+      const vf = path.join(workDir, `velvet_${idx}.lean`);
+      writeFileSync(vf, velvetOnly, "utf8");
+      const vres = await runLeanAsync(leanBin, vf, leanPath);
+      if (vres.status !== 0) {
+        throw new Error(`Expected Velvet prove_correct to pass on ${m.name}:\n${vres.stdout}\n${vres.stderr}`);
       }
-      if (m.checkVelvetStillPasses) {
-        const velvetOnly = mutatedFull.replace(/\/-! ## 2\.[\s\S]*?(?=end Generated\.)/, "");
-        const vf = path.join(workDir, `velvet_${idx}.lean`);
-        writeFileSync(vf, velvetOnly, "utf8");
-        const vres = await runLeanAsync(leanBin, vf, leanPath);
-        if (vres.status !== 0) {
-          throw new Error(`Expected Velvet prove_correct to pass on ${m.name}:\n${vres.stdout}\n${vres.stderr}`);
-        }
-      }
-      const simOnly = isolateSimOnly(mutatedFull);
-      const sf = path.join(workDir, `sim_${idx}.lean`);
-      writeFileSync(sf, simOnly, "utf8");
-      const res = await runLeanAsync(leanBin, sf, leanPath);
-      return { name: m.name, caught: res.status !== 0 };
-    })
-  );
+    }
+    const { text, sec3StartLine } = isolateSimOnly(mutatedFull, m.name);
+    const sf = path.join(workDir, `sim_${idx}.lean`);
+    writeFileSync(sf, text, "utf8");
+    const res = await runLeanAsync(leanBin, sf, leanPath);
+    const cls = classifySimResult(res, sf, sec3StartLine);
+    return { name: m.name, ...cls };
+  });
 
   let caught = 0;
   let escaped = 0;
+  let invalid = 0;
   for (const r of results) {
-    if (r.caught) {
+    if (r.kind === "proof_rejected") {
       console.log(`CAUGHT  | ${r.name}`);
       caught++;
-    } else {
+    } else if (r.kind === "escaped") {
       console.error(`ESCAPED | ${r.name}`);
       escaped++;
+    } else {
+      console.error(`INVALID (${r.kind}) | ${r.name}\n        ${r.detail}`);
+      invalid++;
     }
   }
-  console.log(`\nMutation test summary: ${caught}/${mutations.length} unsound translations caught by *_sim, ${escaped} escaped.`);
-  if (escaped > 0) process.exit(1);
+  console.log(
+    `\nMutation test summary: ${caught}/${mutations.length} caught by *_sim proof rejection, ${escaped} escaped, ${invalid} invalid (syntax/pre-sim/timeout).`
+  );
+  if (escaped > 0 || invalid > 0) process.exit(1);
 } finally {
   rmSync(workDir, { recursive: true, force: true });
 }

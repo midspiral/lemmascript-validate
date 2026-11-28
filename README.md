@@ -26,7 +26,7 @@ Removes LemmaScript's TypeScript lowering & Velvet code generator (`lsc`)—as w
         │
         ├──(Node.js runtime)◄── differential conformance (tools/diff-test.mjs)
         │
-        ├──(tools/gen-valid.mjs: thin TS parser + hint extractor)
+        ├──(tools/gen-valid.mjs: ts.createSourceFile AST walker + hint extractor)
         │        │
         │        ▼
         │   TSCore AST + hints ──► Generated/<Fn>Valid.lean
@@ -48,9 +48,9 @@ Removes LemmaScript's TypeScript lowering & Velvet code generator (`lsc`)—as w
 | `LemmaScriptValidate/Tactic.lean` | Automated Lean 4 tactics (`ts_eval`, `ts_rel`, `ts_leaf`) discharging expression, heap-lookup, bounds, and state-relation obligations. |
 | `Generated/*Valid.lean` | 15 Lean 4 validation modules covering 18 LemmaScript functions (`clamp`, `arraySum`, `linearSearch`, `maxElement`, `isSorted`, `binarySearch`, `arrayContains`, `countOdds`, `countKeep`, `switchEmptyArm`, `floorDiv`, `switchGuardedBreak`, `classifyNullish`, `defaultNullish`, `incrementNullish`, `reassignInIf`, `reassignAfterEarlyReturn`, `swap`) plus 6 formal `¬Sim` soundness refutations (`countKeep`, `switchEmptyArm`, `floorDiv`, `switchGuardedBreak`, pre-PR-#408 `optionReassign`, and live-alias `swap`). |
 | `tools/validate.mjs` | One-command LemmaScript validator CLI: regenerates certificates, runs `lake build`, audits `#print axioms`, and prints a per-function certification table. |
-| `tools/gen-valid.mjs` | Parses `../LemmaScript/examples/*.ts` + `.{types,spec,def,proof}.lean` and emits `Generated/*Valid.lean`. |
+| `tools/gen-valid.mjs` | Parses `../LemmaScript/examples/*.ts` via the official TypeScript compiler API (`ts.createSourceFile`, fail-closed) + `.{types,spec,def,proof}.lean` and emits `Generated/*Valid.lean`. |
 | `tools/diff-test.mjs` | Differential conformance harness comparing Node.js execution against `tsc-eval` (`TSCore.evalStmt`). |
-| `tools/mutation-test.mjs` | Injects 16 unsound translator bugs (including LemmaScript's real pre-PR-#408 regression) and confirms Lean 4 `*_sim` rejects every single one. |
+| `tools/mutation-test.mjs` | Verifies all 11 unmodified controls pass `*_sim`, then injects 16 unsound translator bugs (including LemmaScript's real pre-PR-#408 regression) and confirms Lean 4 rejects every single one inside Section 3 (`*_sim`) with zero syntax/timeout errors. |
 
 ## Setup
 
@@ -61,6 +61,9 @@ Removes LemmaScript's TypeScript lowering & Velvet code generator (`lsc`)—as w
 ```bash
 # Required for `lake build` and all Lean proofs:
 git clone --branch lemma2 https://github.com/namin/velvet.git ../velvet
+
+# Required for `tools/gen-valid.mjs` and `tools/validate.mjs` (TypeScript compiler API):
+npm ci
 
 # Required for `tools/gen-valid.mjs`, `tools/validate.mjs`, and `tools/diff-test.mjs`:
 git clone https://github.com/midspiral/LemmaScript.git ../LemmaScript

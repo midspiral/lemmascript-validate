@@ -250,8 +250,8 @@ A generated `*Valid.lean` file always has **4 sections**:
 ## 6. How the Tooling Works (`tools/`)
 
 ### `tools/gen-valid.mjs` — AST + Hint Extractor
-* Uses a small, zero-dependency, fail-closed recursive-descent parser for `TSCore` (rejecting unsupported TS syntax loudly instead of mis-parsing).
-* Extracts lightweight hints from `//@` comments:
+* Uses the official TypeScript compiler API (`ts.createSourceFile` from `typescript`, independent of LemmaScript's `extract.ts` / IR) as a fail-closed AST walker into `TSCore` (rejecting unsupported `ts.SyntaxKind` nodes loudly instead of mis-parsing).
+* Extracts lightweight hints from `//@` comments via `ts.getLeadingCommentRanges`:
   * `//@ type x nat` → maps `x` to `Nat` (with `↑x` in `Env` equalities),
   * `//@ requires ...` → extracts arithmetic bounds for `R_in` (e.g., `arr.length > 0` in `maxElement.ts` and `isSorted.ts`),
   * `//@ invariant ...` → extracts arithmetic bounds for `R_loop`.
@@ -279,7 +279,7 @@ A generated `*Valid.lean` file always has **4 sections**:
 | `tools/gen-valid.mjs` proof generator | **Untrusted** | Lean 4 independently checks every generated proof |
 | Lean 4 kernel + `Std.Internal.Do` | Trusted | Standard proof assistant TCB |
 | `TSCore` semantics (`TSCore.lean`) | Trusted | Small (~200 LoC), empirically grounded against Node.js via `diff-test.mjs` |
-| Thin TS AST parser in `gen-valid.mjs` | Trusted | Must faithfully serialize `.ts` syntax into `TSCore.Stmt` (verified indirectly by `diff-test.mjs`) |
+| TypeScript AST walker in `gen-valid.mjs` (`ts.createSourceFile` → `TSCore.Stmt`) | Trusted | Uses `tsc`'s canonical parser; must faithfully map supported TS AST nodes into `TSCore.Stmt` (verified indirectly by `diff-test.mjs`) |
 | Contract specs (`requires`/`ensures` text) | Trusted | Currently copied verbatim from `.def.lean` into `*_ts_sound` |
 
 ### How to Add a New TypeScript Feature

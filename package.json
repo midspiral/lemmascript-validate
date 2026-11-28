@@ -1,0 +1,16 @@
+{
+  "name": "lemmascript-validate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mechanized translation validation for LemmaScript (TypeScript -> Velvet / Lean 4)",
+  "scripts": {
+    "validate": "node tools/validate.mjs",
+    "diff-test": "node tools/diff-test.mjs",
+    "mutation-test": "node tools/mutation-test.mjs",
+    "gen-valid": "node tools/gen-valid.mjs"
+  },
+  "dependencies": {
+    "typescript": "^5.8.0"
+  }
+}

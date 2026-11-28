@@ -82,7 +82,8 @@ theorem clamp_sim (x : Int) (lo : Int) (hi : Int) :
   refine Sim.congr_target ?_ h_chain
   intro _
   simp only [clamp, bind, Option.bind, pure]
-  grind
+  repeat (any_goals (first | split | split at * | simp_all))
+  all_goals omega
 
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 

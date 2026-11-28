@@ -121,7 +121,7 @@ theorem countOdds_sim (xs : Array Int) :
   simp only [bind, Option.bind, pure]
   apply congrArg (fun f => Option.bind (forIn Lean.Loop.mk (0, 0) f) _)
   funext _ s
-  by_cases hc : s.2 < xs.size <;> simp [hc] <;> grind
+  by_cases hc : s.2 < xs.size <;> simp [hc]
 
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 

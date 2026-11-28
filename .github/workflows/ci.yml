@@ -16,6 +16,10 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
+          cache: 'npm'
+
+      - name: Install Node dependencies (TypeScript compiler API)
+        run: npm ci
 
       - name: Clone Velvet fork
         run: test -d ../velvet || git clone --branch lemma2 https://github.com/namin/velvet.git ../velvet

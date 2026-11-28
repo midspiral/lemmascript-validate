@@ -19,6 +19,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -28,346 +29,259 @@ const lsDir = process.env.LEMMASCRIPT_DIR
 const lsExamplesDir = path.join(lsDir, "examples");
 const outDir = path.join(rootDir, "Generated");
 
-// ── 1. Lexer & Recursive-Descent Parser for TSCore Subset ───────────────────
+// ── 1. Official TypeScript Parser → Fail-Closed TSCore AST Walker ───────────
 
-function tokenize(src) {
-  const tokens = [];
-  let i = 0;
-  while (i < src.length) {
-    const ch = src[i];
-    if (/\s/.test(ch)) { i++; continue; }
-    // Block comments /* ... */
-    if (ch === "/" && src[i + 1] === "*") {
-      const end = src.indexOf("*/", i + 2);
-      if (end < 0) throw new Error("Unterminated block comment");
-      i = end + 2;
-      continue;
-    }
-    // Line comments (capture `//@ ...` annotations!)
-    if (ch === "/" && src[i + 1] === "/") {
-      const nl = src.indexOf("\n", i + 2);
-      const end = nl < 0 ? src.length : nl;
-      const text = src.slice(i + 2, end).trim();
-      if (text.startsWith("@")) {
-        tokens.push({ kind: "annot", value: text.slice(1).trim() });
-      }
-      i = end;
-      continue;
-    }
-    // Multi-char operators
-    const three = src.slice(i, i + 3);
-    if (three === "===" || three === "!==") {
-      tokens.push({ kind: "op", value: three });
-      i += 3;
-      continue;
-    }
-    const two = src.slice(i, i + 2);
-    if (["<=", ">=", "&&", "||", "=="].includes(two)) {
-      tokens.push({ kind: "op", value: two });
-      i += 2;
-      continue;
-    }
-    // Single-char punctuation / operators
-    if ("(){}[];:,.+-*/<>!=".includes(ch)) {
-      tokens.push({ kind: ch, value: ch });
-      i++;
-      continue;
-    }
-    // Integer literal
-    if (/[0-9]/.test(ch)) {
-      let j = i;
-      while (j < src.length && /[0-9]/.test(src[j])) j++;
-      tokens.push({ kind: "num", value: Number(src.slice(i, j)) });
-      i = j;
-      continue;
-    }
-    // Identifier / keyword
-    if (/[A-Za-z_$]/.test(ch)) {
-      let j = i;
-      while (j < src.length && /[A-Za-z0-9_$]/.test(src[j])) j++;
-      const word = src.slice(i, j);
-      tokens.push({ kind: "ident", value: word });
-      i = j;
-      continue;
-    }
-    throw new Error(`Unexpected character in TS source: ${JSON.stringify(ch)} at offset ${i}`);
+/** Extract `//@ ...` single-line annotations leading a TS AST node. */
+function extractLeadingAnnots(node, sf) {
+  const ranges = ts.getLeadingCommentRanges(sf.text, node.pos) ?? [];
+  const annots = [];
+  for (const r of ranges) {
+    if (r.kind !== ts.SyntaxKind.SingleLineCommentTrivia) continue;
+    const text = sf.text.slice(r.pos + 2, r.end).trim();
+    if (text.startsWith("@")) annots.push(text.slice(1).trim());
   }
-  tokens.push({ kind: "eof", value: "" });
-  return tokens;
+  return annots;
 }
 
-class Parser {
-  constructor(tokens) {
-    this.tokens = tokens;
-    this.pos = 0;
+/** Extract `//@ ...` annotations appearing at the top of a block (before its first stmt). */
+function extractBlockAnnots(block, sf) {
+  if (block.statements.length > 0) {
+    return extractLeadingAnnots(block.statements[0], sf);
   }
-  peek(offset = 0) { return this.tokens[this.pos + offset] ?? { kind: "eof", value: "" }; }
-  next() { return this.tokens[this.pos++]; }
-  collectAnnots() {
-    const annots = [];
-    while (this.peek().kind === "annot") annots.push(this.next().value);
-    return annots;
+  const inner = sf.text.slice(block.getStart(sf) + 1, block.getEnd() - 1);
+  const annots = [];
+  for (const line of inner.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("//@")) annots.push(trimmed.slice(3).trim());
   }
-  expect(kind, value) {
-    const t = this.next();
-    if (t.kind !== kind || (value !== undefined && t.value !== value)) {
-      throw new Error(`Expected ${kind}${value ? `(${value})` : ""}, got ${t.kind}(${t.value})`);
-    }
-    return t;
-  }
-  matchIdent(word) {
-    if (this.peek().kind === "ident" && this.peek().value === word) {
-      this.next();
-      return true;
-    }
-    return false;
-  }
+  return annots;
+}
 
-  parseFile() {
-    const funcs = [];
-    while (true) {
-      this.collectAnnots();
-      if (this.peek().kind === "eof") break;
-      funcs.push(this.parseFunction());
-    }
-    return funcs;
+function convertTypeNode(typeNode) {
+  if (!typeNode) throw new Error("Missing explicit type annotation in TSCore function signature");
+  switch (typeNode.kind) {
+    case ts.SyntaxKind.NumberKeyword: return "number";
+    case ts.SyntaxKind.BooleanKeyword: return "boolean";
+    case ts.SyntaxKind.StringKeyword: return "string";
+    case ts.SyntaxKind.ArrayType:
+      return `${convertTypeNode(typeNode.elementType)}[]`;
+    default:
+      throw new Error(`Unsupported TS type node: ${ts.SyntaxKind[typeNode.kind]}`);
   }
+}
 
-  parseType() {
-    const base = this.expect("ident").value;
-    if (this.peek().kind === "[") {
-      this.expect("[");
-      this.expect("]");
-      return `${base}[]`;
-    }
-    return base;
-  }
+const BINOP_MAP = new Map([
+  [ts.SyntaxKind.BarBarToken, "or"],
+  [ts.SyntaxKind.AmpersandAmpersandToken, "and"],
+  [ts.SyntaxKind.EqualsEqualsEqualsToken, "eq"],
+  [ts.SyntaxKind.ExclamationEqualsEqualsToken, "neq"],
+  [ts.SyntaxKind.LessThanToken, "lt"],
+  [ts.SyntaxKind.LessThanEqualsToken, "le"],
+  [ts.SyntaxKind.GreaterThanToken, "gt"],
+  [ts.SyntaxKind.GreaterThanEqualsToken, "ge"],
+  [ts.SyntaxKind.PlusToken, "add"],
+  [ts.SyntaxKind.MinusToken, "sub"],
+  [ts.SyntaxKind.AsteriskToken, "mul"],
+  [ts.SyntaxKind.SlashToken, "rawDiv"],
+]);
 
-  parseFunction() {
-    this.matchIdent("export");
-    this.expect("ident", "function");
-    const name = this.expect("ident").value;
-    this.expect("(");
-    const params = [];
-    if (this.peek().kind !== ")") {
-      while (true) {
-        const pname = this.expect("ident").value;
-        this.expect(":");
-        const ptype = this.parseType();
-        params.push({ name: pname, tsType: ptype });
-        if (this.peek().kind === ",") this.next();
-        else break;
-      }
-    }
-    this.expect(")");
-    this.expect(":");
-    const retType = this.parseType();
-    this.expect("{");
-    const fnAnnots = this.collectAnnots();
-    const stmts = this.parseBlockBody();
-    this.expect("}");
-    return { name, params, retType, annots: fnAnnots, stmts };
+function convertExpr(node, sf) {
+  if (ts.isParenthesizedExpression(node)) {
+    return convertExpr(node.expression, sf);
   }
+  if (ts.isNumericLiteral(node)) {
+    if (!/^\d+$/.test(node.text)) {
+      throw new Error(`Non-integer numeric literal not supported in TSCore: ${node.text}`);
+    }
+    const val = Number(node.text);
+    if (!Number.isSafeInteger(val)) {
+      throw new Error(`Unsafe integer literal in TSCore: ${node.text}`);
+    }
+    return { kind: "intLit", value: val };
+  }
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return { kind: "boolLit", value: true };
+  if (node.kind === ts.SyntaxKind.FalseKeyword) return { kind: "boolLit", value: false };
+  if (ts.isIdentifier(node)) return { kind: "var", name: node.text };
 
-  parseBlockBody() {
-    const stmts = [];
-    while (this.peek().kind !== "}" && this.peek().kind !== "eof") {
-      const annots = this.collectAnnots();
-      if (this.peek().kind === "}" || this.peek().kind === "eof") break;
-      stmts.push(this.parseStmt(annots));
-    }
-    return stmts;
-  }
-
-  parseBlockOrSingle() {
-    if (this.peek().kind === "{") {
-      this.expect("{");
-      const bodyAnnots = this.collectAnnots();
-      const stmts = this.parseBlockBody();
-      this.expect("}");
-      return { annots: bodyAnnots, stmts };
-    }
-    return { annots: [], stmts: [this.parseStmt([])] };
-  }
-
-  parseStmt(leadingAnnots) {
-    const t = this.peek();
-    if (t.kind === "ident" && (t.value === "let" || t.value === "const")) {
-      const declKind = this.next().value;
-      const name = this.expect("ident").value;
-      if (this.peek().kind === ":") { this.next(); this.parseType(); }
-      this.expect("=");
-      const init = this.parseExpr();
-      this.expect(";");
-      return { kind: "letDecl", name, mutable: declKind === "let", init, annots: leadingAnnots };
-    }
-    if (t.kind === "ident" && t.value === "if") {
-      this.next();
-      this.expect("(");
-      const cond = this.parseExpr();
-      this.expect(")");
-      const thn = this.parseBlockOrSingle().stmts;
-      let els = [];
-      if (this.matchIdent("else")) {
-        els = this.parseBlockOrSingle().stmts;
-      }
-      return { kind: "ite", cond, thn, els };
-    }
-    if (t.kind === "ident" && t.value === "while") {
-      this.next();
-      this.expect("(");
-      const cond = this.parseExpr();
-      this.expect(")");
-      const { annots, stmts } = this.parseBlockOrSingle();
-      return { kind: "whileLoop", cond, annots, body: stmts };
-    }
-    if (t.kind === "ident" && t.value === "break") {
-      this.next();
-      this.expect(";");
-      return { kind: "breakStmt" };
-    }
-    if (t.kind === "ident" && t.value === "return") {
-      this.next();
-      const expr = this.parseExpr();
-      this.expect(";");
-      return { kind: "ret", expr };
-    }
-    // Assignment: `x = expr;`
-    if (t.kind === "ident" && this.peek(1).kind === "=") {
-      const name = this.next().value;
-      this.expect("=");
-      const rhs = this.parseExpr();
-      this.expect(";");
-      return { kind: "assign", name, rhs };
-    }
-    throw new Error(`Unsupported TS statement starting at ${t.kind}(${t.value})`);
-  }
-
-  parseExpr() { return this.parseOr(); }
-  parseOr() {
-    let left = this.parseAnd();
-    while (this.peek().kind === "op" && this.peek().value === "||") {
-      this.next();
-      left = { kind: "binop", op: "or", lhs: left, rhs: this.parseAnd() };
-    }
-    return left;
-  }
-  parseAnd() {
-    let left = this.parseEq();
-    while (this.peek().kind === "op" && this.peek().value === "&&") {
-      this.next();
-      left = { kind: "binop", op: "and", lhs: left, rhs: this.parseEq() };
-    }
-    return left;
-  }
-  parseEq() {
-    let left = this.parseRel();
-    while (this.peek().kind === "op" && (this.peek().value === "===" || this.peek().value === "!==")) {
-      const op = this.next().value === "===" ? "eq" : "neq";
-      left = { kind: "binop", op, lhs: left, rhs: this.parseRel() };
-    }
-    return left;
-  }
-  parseRel() {
-    let left = this.parseAdd();
-    while (
-      (this.peek().kind === "<" || this.peek().kind === ">") ||
-      (this.peek().kind === "op" && (this.peek().value === "<=" || this.peek().value === ">="))
-    ) {
-      const tok = this.next().value;
-      const opMap = { "<": "lt", "<=": "le", ">": "gt", ">=": "ge" };
-      left = { kind: "binop", op: opMap[tok], lhs: left, rhs: this.parseAdd() };
-    }
-    return left;
-  }
-  parseAdd() {
-    let left = this.parseMul();
-    while (this.peek().kind === "+" || this.peek().kind === "-") {
-      const op = this.next().value === "+" ? "add" : "sub";
-      left = { kind: "binop", op, lhs: left, rhs: this.parseMul() };
-    }
-    return left;
-  }
-  parseMul() {
-    let left = this.parseUnary();
-    while (this.peek().kind === "*" || this.peek().kind === "/") {
-      const tok = this.next().value;
-      left = { kind: "binop", op: tok === "*" ? "mul" : "rawDiv", lhs: left, rhs: this.parseUnary() };
-    }
-    return left;
-  }
-  parseUnary() {
-    if (this.peek().kind === "-") {
-      this.next();
-      const inner = this.parseUnary();
+  if (ts.isPrefixUnaryExpression(node)) {
+    const inner = convertExpr(node.operand, sf);
+    if (node.operator === ts.SyntaxKind.MinusToken) {
       if (inner.kind === "intLit") return { kind: "intLit", value: -inner.value };
       return { kind: "unop", op: "neg", expr: inner };
     }
-    if (this.peek().kind === "!") {
-      this.next();
-      return { kind: "unop", op: "not", expr: this.parseUnary() };
+    if (node.operator === ts.SyntaxKind.ExclamationToken) {
+      return { kind: "unop", op: "not", expr: inner };
     }
-    return this.parsePostfix();
+    throw new Error(`Unsupported unary operator in TSCore: ${ts.SyntaxKind[node.operator]}`);
   }
-  parsePostfix() {
-    let expr = this.parsePrimary();
-    while (true) {
-      if (this.peek().kind === ".") {
-        this.next();
-        const prop = this.expect("ident").value;
-        if (expr.kind === "var" && expr.name === "Math" && prop === "floor") {
-          this.expect("(");
-          const arg = this.parseExpr();
-          this.expect(")");
-          if (arg.kind !== "binop" || arg.op !== "rawDiv") {
-            throw new Error("Only Math.floor(a / b) is supported in TSCore");
-          }
-          expr = { kind: "binop", op: "floorDiv", lhs: arg.lhs, rhs: arg.rhs };
-        } else if (prop === "length") {
-          expr = { kind: "arrLen", arr: expr };
-        } else {
-          throw new Error(`Unsupported member access .${prop}`);
-        }
-      } else if (this.peek().kind === "[") {
-        this.next();
-        const idx = this.parseExpr();
-        this.expect("]");
-        expr = { kind: "arrIdx", arr: expr, idx };
-      } else if (this.peek().kind === "(") {
-        // Pure helper call (e.g. inside `sortedFrom` in binarySearch.ts; skipped when selecting main imperative fn)
-        this.next();
-        const args = [];
-        if (this.peek().kind !== ")") {
-          while (true) {
-            args.push(this.parseExpr());
-            if (this.peek().kind === ",") this.next();
-            else break;
-          }
-        }
-        this.expect(")");
-        expr = { kind: "call", fn: expr, args };
-      } else {
-        break;
+
+  if (ts.isBinaryExpression(node)) {
+    const op = BINOP_MAP.get(node.operatorToken.kind);
+    if (!op) {
+      throw new Error(`Unsupported binary operator in TSCore: ${ts.SyntaxKind[node.operatorToken.kind]}`);
+    }
+    return {
+      kind: "binop",
+      op,
+      lhs: convertExpr(node.left, sf),
+      rhs: convertExpr(node.right, sf),
+    };
+  }
+
+  if (ts.isPropertyAccessExpression(node)) {
+    if (node.name.text === "length") {
+      return { kind: "arrLen", arr: convertExpr(node.expression, sf) };
+    }
+    throw new Error(`Unsupported property access in TSCore: .${node.name.text}`);
+  }
+
+  if (ts.isElementAccessExpression(node)) {
+    if (!node.argumentExpression) throw new Error("Empty element access in TSCore");
+    return {
+      kind: "arrIdx",
+      arr: convertExpr(node.expression, sf),
+      idx: convertExpr(node.argumentExpression, sf),
+    };
+  }
+
+  if (ts.isCallExpression(node)) {
+    if (
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "Math" &&
+      node.expression.name.text === "floor"
+    ) {
+      if (node.arguments.length !== 1) {
+        throw new Error("Math.floor expects exactly 1 argument in TSCore");
       }
+      const arg = convertExpr(node.arguments[0], sf);
+      if (arg.kind !== "binop" || arg.op !== "rawDiv") {
+        throw new Error("Only Math.floor(a / b) is supported in TSCore");
+      }
+      return { kind: "binop", op: "floorDiv", lhs: arg.lhs, rhs: arg.rhs };
     }
-    return expr;
+    if (ts.isIdentifier(node.expression)) {
+      // Pure helper call (e.g. inside `sortedFrom` in binarySearch.ts; skipped when selecting main imperative fn)
+      return {
+        kind: "call",
+        fn: { kind: "var", name: node.expression.text },
+        args: node.arguments.map((a) => convertExpr(a, sf)),
+      };
+    }
+    throw new Error(`Unsupported call expression in TSCore: ${node.getText(sf)}`);
   }
-  parsePrimary() {
-    const t = this.peek();
-    if (t.kind === "num") { this.next(); return { kind: "intLit", value: t.value }; }
-    if (t.kind === "ident" && (t.value === "true" || t.value === "false")) {
-      this.next();
-      return { kind: "boolLit", value: t.value === "true" };
-    }
-    if (t.kind === "ident") { this.next(); return { kind: "var", name: t.value }; }
-    if (t.kind === "(") {
-      this.next();
-      const inner = this.parseExpr();
-      this.expect(")");
-      return inner;
-    }
-    throw new Error(`Unsupported TS expression at ${t.kind}(${t.value})`);
+
+  throw new Error(`Unsupported TS expression (${ts.SyntaxKind[node.kind]}): ${node.getText(sf)}`);
+}
+
+function convertBlockOrStmt(node, sf) {
+  if (ts.isBlock(node)) {
+    return {
+      annots: extractBlockAnnots(node, sf),
+      stmts: node.statements.map((s) => convertStmt(s, sf)),
+    };
   }
+  return { annots: [], stmts: [convertStmt(node, sf)] };
+}
+
+function convertStmt(node, sf) {
+  if (ts.isVariableStatement(node)) {
+    const flags = node.declarationList.flags;
+    const isConst = (flags & ts.NodeFlags.Const) !== 0;
+    const isLet = (flags & ts.NodeFlags.Let) !== 0;
+    if (!isConst && !isLet) {
+      throw new Error(`Unsupported variable declaration (expected let/const): ${node.getText(sf)}`);
+    }
+    if (node.declarationList.declarations.length !== 1) {
+      throw new Error(`Expected single variable declarator in TSCore: ${node.getText(sf)}`);
+    }
+    const decl = node.declarationList.declarations[0];
+    if (!ts.isIdentifier(decl.name) || !decl.initializer) {
+      throw new Error(`Unsupported variable declarator in TSCore: ${node.getText(sf)}`);
+    }
+    return {
+      kind: "letDecl",
+      name: decl.name.text,
+      mutable: isLet,
+      init: convertExpr(decl.initializer, sf),
+      annots: extractLeadingAnnots(node, sf),
+    };
+  }
+
+  if (ts.isIfStatement(node)) {
+    return {
+      kind: "ite",
+      cond: convertExpr(node.expression, sf),
+      thn: convertBlockOrStmt(node.thenStatement, sf).stmts,
+      els: node.elseStatement ? convertBlockOrStmt(node.elseStatement, sf).stmts : [],
+    };
+  }
+
+  if (ts.isWhileStatement(node)) {
+    const { annots, stmts } = convertBlockOrStmt(node.statement, sf);
+    return {
+      kind: "whileLoop",
+      cond: convertExpr(node.expression, sf),
+      annots,
+      body: stmts,
+    };
+  }
+
+  if (ts.isBreakStatement(node)) {
+    if (node.label) throw new Error(`Labeled break not supported in TSCore: ${node.getText(sf)}`);
+    return { kind: "breakStmt" };
+  }
+
+  if (ts.isReturnStatement(node)) {
+    if (!node.expression) throw new Error("Bare return not supported in TSCore");
+    return { kind: "ret", expr: convertExpr(node.expression, sf) };
+  }
+
+  if (ts.isExpressionStatement(node)) {
+    const expr = node.expression;
+    if (
+      ts.isBinaryExpression(expr) &&
+      expr.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(expr.left)
+    ) {
+      return {
+        kind: "assign",
+        name: expr.left.text,
+        rhs: convertExpr(expr.right, sf),
+      };
+    }
+    throw new Error(`Unsupported expression statement in TSCore: ${node.getText(sf)}`);
+  }
+
+  throw new Error(`Unsupported TS statement (${ts.SyntaxKind[node.kind]}): ${node.getText(sf)}`);
+}
+
+function parseTsFunctions(tsSrc, fileName) {
+  const sf = ts.createSourceFile(fileName, tsSrc, ts.ScriptTarget.ESNext, true, ts.ScriptKind.TS);
+  if (sf.parseDiagnostics && sf.parseDiagnostics.length > 0) {
+    const msg = sf.parseDiagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")).join("; ");
+    throw new Error(`TypeScript parse error in ${fileName}: ${msg}`);
+  }
+  const funcs = [];
+  for (const stmt of sf.statements) {
+    if (!ts.isFunctionDeclaration(stmt) || !stmt.name || !stmt.body) {
+      throw new Error(`Unsupported top-level declaration (${ts.SyntaxKind[stmt.kind]}) in ${fileName}`);
+    }
+    const params = stmt.parameters.map((p) => {
+      if (!ts.isIdentifier(p.name) || p.dotDotDotToken || p.questionToken || p.initializer) {
+        throw new Error(`Unsupported parameter in ${stmt.name.text}: ${p.getText(sf)}`);
+      }
+      return { name: p.name.text, tsType: convertTypeNode(p.type) };
+    });
+    funcs.push({
+      name: stmt.name.text,
+      params,
+      retType: convertTypeNode(stmt.type),
+      annots: extractBlockAnnots(stmt.body, sf),
+      stmts: stmt.body.statements.map((s) => convertStmt(s, sf)),
+    });
+  }
+  return funcs;
 }
 
 // ── 2. Emit TSCore Lean AST ─────────────────────────────────────────────────
@@ -596,7 +510,7 @@ function buildValidLean(exampleName) {
   const typesSrc = existsSync(typesPath) ? readFileSync(typesPath, "utf8") : "";
   const specSrc = existsSync(specPath) ? readFileSync(specPath, "utf8") : "";
 
-  const funcs = new Parser(tokenize(tsSrc)).parseFile();
+  const funcs = parseTsFunctions(tsSrc, `${exampleName}.ts`);
   const fn = funcs.find((f) => f.name === exampleName) ?? funcs[funcs.length - 1];
   const fnHints = parseAnnotations(fn.annots);
 
@@ -1030,7 +944,8 @@ ${[...stepVars].reverse().map((sv) => `  have h_chain := ts_seq_func (hnj := rfl
   refine Sim.congr_target ?_ h_chain
   intro _
   simp only [${fn.name}, bind, Option.bind, pure]
-  grind`;
+  repeat (any_goals (first | split | split at * | simp_all))
+  all_goals omega`;
   }
 
   // Build final soundness theorem statement & proof!

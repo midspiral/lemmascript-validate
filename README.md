@@ -1,6 +1,6 @@
-# lemmascript-validate
+# lemmascript-validate: Translation Validation for LemmaScript
 
-Automated translation validation for [LemmaScript](../LemmaScript)'s Lean 4 ([Velvet 2](../velvet)) backend, inspired by Parthasarathy et al. (2024), *"Towards Trustworthy Automated Program Verifiers: Formally Validating Translations into an Intermediate Verification Language"*.
+Automated translation validation for [LemmaScript](https://github.com/midspiral/LemmaScript)'s Lean 4 ([Velvet 2](https://github.com/verse-lab/velvet)) backend, inspired by Parthasarathy et al. (2024), *"Towards Trustworthy Automated Program Verifiers: Formally Validating Translations into an Intermediate Verification Language"*.
 
 Removes LemmaScript's TypeScript lowering & Velvet code generator (`lsc`) from the trusted computing base by automatically generating Lean 4 forward-simulation proofs linking a deep-embedded TypeScript core AST (`TSCore`) directly to Velvet's verified `<fn>.spec` theorems.
 

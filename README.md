@@ -3,7 +3,7 @@ _Translation Validation for LemmaScript_
 
 [![CI](https://github.com/midspiral/lemmascript-validate/actions/workflows/ci.yml/badge.svg)](https://github.com/midspiral/lemmascript-validate/actions/workflows/ci.yml)
 
-Automated translation validation for [LemmaScript](https://github.com/midspiral/LemmaScript)'s Lean 4 ([Velvet 2](https://github.com/verse-lab/velvet)) backend, inspired by Parthasarathy et al. (OOPSLA 2024), *"Towards Trustworthy Automated Program Verifiers: Formally Validating Translations into an Intermediate Verification Language"*.
+Automated translation validation for [LemmaScript](https://github.com/midspiral/LemmaScript)'s Lean 4 ([Velvet 2](https://github.com/verse-lab/velvet)) backend, inspired by Parthasarathy et al. (PLDI 2024), *"Towards Trustworthy Automated Program Verifiers: Formally Validating Translations into an Intermediate Verification Language"*.
 
 Removes LemmaScript's **imperative body lowering** (`lsc`'s control-flow, expression, narrowing, and loop lowering) and Velvet's VC generator from the trusted computing base for validated functions, by generating Lean 4 forward-simulation proofs linking a deep-embedded TypeScript core AST (`TSCore`) directly to Velvet's verified `<fn>.spec` theorems. *(Contract translation of `//@ requires` / `//@ ensures` into Velvet specs remains in the TCB; see Scope & Current Boundaries below.)*
 

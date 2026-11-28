@@ -1,8 +1,8 @@
 # Translation Validation for LemmaScript: Methodology, Implementation, and Findings
 
-This report documents `lemmascript-validate`, an instantiation of **per-run formal translation validation** — adapted from Parthasarathy et al. (OOPSLA 2024), *"Towards Trustworthy Automated Program Verifiers: Formally Validating Translations into an Intermediate Verification Language"* — for **LemmaScript**'s Lean 4 (**Velvet 2**) backend.
+This report documents `lemmascript-validate`, an instantiation of **per-run formal translation validation** — adapted from Parthasarathy et al. (PLDI 2024), *"Towards Trustworthy Automated Program Verifiers: Formally Validating Translations into an Intermediate Verification Language"* — for **LemmaScript**'s Lean 4 (**Velvet 2**) backend.
 
-Rather than verifying LemmaScript's compiler (`lsc`) once and for all, `lemmascript-validate` produces a Lean 4 forward-simulation certificate for each translated function, removing `lsc` (and Velvet's VC generator) from the trusted computing base (TCB). Stress-testing the approach on LemmaScript's hardest lowering passes also uncovered multiple **real soundness bugs in `lsc`**—starting with `eliminateReturnInLoops` on `examples/forContinue.ts` (`countKeep`), followed by dropped empty `switch` arms (`matchToIfChains`), signed floor division (`Int.ediv` vs `Int.fdiv`), and guarded `break` inside `switch` (see [LOG.md](LOG.md) for the full bug tracker).
+Rather than verifying LemmaScript's compiler (`lsc`) once and for all, `lemmascript-validate` produces a Lean 4 forward-simulation certificate for each translated function, removing `lsc`'s **imperative body lowering** (and Velvet's VC generator) from the trusted computing base (TCB); contract translation of `//@ requires` / `//@ ensures` into Velvet specs remains in the TCB. Stress-testing the approach on LemmaScript's hardest lowering passes also uncovered multiple **real soundness bugs in `lsc`**—starting with `eliminateReturnInLoops` on `examples/forContinue.ts` (`countKeep`), followed by dropped empty `switch` arms (`matchToIfChains`), signed floor division (`Int.ediv` vs `Int.fdiv`), and guarded `break` inside `switch` (see [LOG.md](LOG.md) for the full bug tracker).
 
 ---
 
@@ -46,14 +46,14 @@ $$
 $$
 
 ### The Foundational Bonus of Velvet 2 in Lean 4
-In the original Boogie/Viper paper, the IVL verifier and SMT solver (Z3) remain at the bottom of the TCB. Because **Velvet 2 is foundational inside Lean 4** (`velvet_vcgen` constructs Lean kernel proof terms rather than adding axioms), composing `f_sim` with `f.spec` inside Lean removes **both `lsc` and `velvet_vcgen`** from the TCB:
+In the original Boogie/Viper paper, the IVL verifier and SMT solver (Z3) remain at the bottom of the TCB. Because **Velvet 2 is foundational inside Lean 4** (`velvet_vcgen` constructs Lean kernel proof terms rather than adding axioms), composing `f_sim` with `f.spec` inside Lean removes **both `lsc`'s body lowering and `velvet_vcgen`** from the TCB:
 
-- **Not trusted:** `lsc` (type narrowing, `for..of` lowering, `continue`-inversion, `Nullish` encoding, `Pure.*` mirrors, Velvet codegen), Velvet's VC generator, or the generated `.def.lean` body.
+- **Not trusted:** `lsc`'s imperative body lowering (type narrowing, `for..of` lowering, `continue`-inversion, `Nullish` encoding, `Pure.*` mirrors, Velvet method body emission), Velvet's VC generator, or the generated `.def.lean` method body.
 - **Trusted (4 small, auditable components):**
   1. **Lean 4's kernel** — audited via `#print axioms` (`[propext, Classical.choice, Quot.sound]` only; zero `sorryAx`, zero custom axioms).
-  2. **The 1-to-1 AST parse (`fAST`)** — direct syntax tree of the `.ts` function with no lowering passes.
+  2. **The 1-to-1 AST parse (`fAST`)** — direct syntax tree of the `.ts` function via `ts.createSourceFile` with no lowering passes.
   3. **`TSCore` operational semantics** (`616` LoC in `TSCore.lean`) — audited directly and differentially fuzzed against Node.js.
-  4. **The theorem statement (`f_ts_sound`)** — whose hypotheses and postconditions are stated directly over `TSCore` and do not mention Velvet's `f` at all.
+  4. **The contract statement (`f_ts_sound`)** — whose `requires`/`ensures` propositions are stated directly over `TSCore` (without mentioning Velvet's `f`), though currently copied from `lsc`'s `.def.lean` contract clauses; weakening a generated postcondition to `True` in `.def.lean` is not caught by body simulation alone.
 
 As a concrete example, `swap_ts_sound` states in plain English: *for any array `arr` in heap slot `0` and indices `i, j < arr.size`, running `swapAST` never crashes, and whenever it returns `(v, h')`, `v` points to slot `0` (mutated in place) and the array `res` now at `h'[0]` satisfies `res.size = arr.size`, `res[i]! = arr[j]!`, and `res[j]! = arr[i]!`.*
 

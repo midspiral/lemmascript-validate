@@ -1,6 +1,6 @@
 # `lemmascript-validate` Tutorial: Methodology & Implementation
 
-This tutorial explains how `lemmascript-validate` works, both conceptually (the translation-validation methodology from Parthasarathy et al., *"Towards Trustworthy Automated Program Verifiers: Formally Validating Translations into an Intermediate Verification Language"*, OOPSLA 2024) and concretely (every Lean 4 module and Node.js script in this repo).
+This tutorial explains how `lemmascript-validate` works, both conceptually (the translation-validation methodology from Parthasarathy et al., *"Towards Trustworthy Automated Program Verifiers: Formally Validating Translations into an Intermediate Verification Language"*, PLDI 2024) and concretely (every Lean 4 module and Node.js script in this repo).
 
 ---
 
@@ -20,7 +20,7 @@ Proving the entire ~600 KB `lsc` compiler correct *once and for all* is impracti
 
 ### The Solution: Per-Run Translation Validation
 
-Instead of verifying `lsc` once and for all, **keep `lsc` completely untrusted** and validate each translation independently inside Lean 4:
+Instead of verifying `lsc` once and for all, **keep `lsc`'s imperative body lowering untrusted** and validate each translated method independently inside Lean 4 *(contract translation of `//@ requires`/`//@ ensures` into Velvet specs currently stays in the TCB — see Section 7)*:
 
 ```text
                    foo.ts (original TypeScript)
@@ -218,9 +218,9 @@ A generated `*Valid.lean` file always has **4 sections**:
    * Defines `abbrev R_in` (mapping `"x"`, `"lo"`, `"hi"` + precondition `lo ≤ hi`) and `abbrev R_mid` (adding mutable `"result"` mapped to `s : Int`). Making these `abbrev`s allows `ts_leaf`/`ts_rel` to see through them automatically.
    * Proves 4 one-line step lemmas (`hs_1` for `let result = x`, `hs_2`/`hs_3` for the two `if`s, `h_ret` for `return result`), each discharged by `ts_leaf`.
    * Chains them with `ts_seq_func (hnj := rfl)` into `h_chain`.
-   * Calls `Sim.congr_target` and proves our composed pipeline equals Velvet's `clamp x lo hi` by unfolding `clamp` and running `grind`.
+   * Calls `Sim.congr_target` and proves our composed pipeline equals Velvet's `clamp x lo hi` by unfolding `clamp` and closing the finite branch cases with `split`/`simp_all`/`omega`.
 4. **End-to-end soundness theorem (`clamp_ts_sound`):**
-   Calls `Sim.sound_of_triple` on `clamp.spec` + `clamp_sim` and unpacks Velvet's named `ensures` clauses via `prop_meet_elim`. The resulting theorem mentions **only `clampAST` and `TSCore`**—Velvet and `lsc` disappear completely from the final guarantee.
+   Calls `Sim.sound_of_triple` on `clamp.spec` + `clamp_sim` and unpacks Velvet's named `ensures` clauses via `prop_meet_elim`. The resulting theorem mentions **only `clampAST` and `TSCore`**—Velvet's method body and `lsc`'s body lowering disappear from the final guarantee (with the `requires`/`ensures` propositions themselves still read from `.def.lean`).
 
 ### Example 2: `Generated/BinarySearchValid.lean` (Loops, `break`, `Math.floor`, Array Bounds)
 

@@ -10,7 +10,7 @@
  * Also checks three cases where Velvet's own `prove_correct` STILL PASSES on the
  * buggy translation (`clamp` -> `return lo`, `swap` live-alias, and `optionReassign`
  * pre-PR-#408), demonstrating why translation validation is necessary to remove
- * `lsc` from the TCB!
+ * `lsc`'s body lowering from the TCB!
  */
 
 import { spawn, spawnSync } from "node:child_process";

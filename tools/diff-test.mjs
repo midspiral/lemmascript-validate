@@ -67,6 +67,7 @@ const fns = {
   binarySearch: loadTsFn(path.join(examplesDir, "binarySearch.ts"), "binarySearch"),
   arrayContains: loadTsFn(path.join(examplesDir, "arrayContains.ts"), "arrayContains"),
   countOdds: loadTsFn(path.join(examplesDir, "forContinue.ts"), "countOdds"),
+  countKeep: loadTsFn(path.join(examplesDir, "forContinue.ts"), "countKeep"),
   classifyNullish: loadTsFn(path.join(examplesDir, "nullish.ts"), "classifyNullish"),
   defaultNullish: loadTsFn(path.join(examplesDir, "nullish.ts"), "defaultNullish"),
   incrementNullish: loadTsFn(path.join(examplesDir, "nullish.ts"), "incrementNullish"),
@@ -196,5 +197,14 @@ for (const v of [undefined, 0, 1, -5, 42]) {
   check(`reassignAfterEarlyReturn(${arg})`, fns.reassignAfterEarlyReturn(v), ["reassignAfterEarlyReturn", arg]);
 }
 
-console.log(`Differential testing (14 validated functions + liveAliasSwap): ${passed} passed, ${failed} failed.`);
+// 7b. countKeep (50 cases — REAL BUG FIX: for + switch + continue + early return + fallthrough)
+const kinds = ["keep", "skip", "stop"];
+for (let i = 0; i < 50; i++) {
+  const len = randInt(0, 15);
+  const codes = Array.from({ length: len }, () => randInt(0, i % 2 === 0 ? 1 : 2));
+  const items = codes.map((c) => ({ kind: kinds[c] }));
+  check(`countKeep([${codes}])`, fns.countKeep(items), ["countKeep", codes.join(",")]);
+}
+
+console.log(`Differential testing (15 validated functions + liveAliasSwap): ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

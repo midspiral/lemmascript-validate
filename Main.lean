@@ -101,6 +101,13 @@ def main (args : List String) : IO UInt32 := do
       IO.println (formatOutcome (evalStmt 10000 Generated.CountOdds.countOddsAST st))
       return 0
     | .error err => IO.eprintln err; return 1
+  | ["countKeep", arrStr] =>
+    match parseIntList arrStr with
+    | .ok arr =>
+      let st : State := { env := [("items", .arrRef 0)], heap := #[arr] }
+      IO.println (formatOutcome (evalStmt 10000 Generated.CountKeep.countKeepAST st))
+      return 0
+    | .error err => IO.eprintln err; return 1
   | ["classifyNullish", valStr] =>
     match parseNullishInt valStr with
     | .ok v =>

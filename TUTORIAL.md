@@ -48,6 +48,19 @@ Notice the **two gaps** and how each is closed:
 
 Because both Velvet 2 and `lemmascript-validate` live in **Lean 4**, there is a single proof kernel checking both program verification and translation validation end-to-end.
 
+### Division of Labor: What `*_sim` vs. `prove_correct` Each Catch
+
+```text
+  TS body  ══(*_sim)══►  Lean body  ──(prove_correct)──►  Lean spec
+              ▲                            ▲
+     catches compiler bugs        catches bugs in YOUR code
+   (even with weak ensures!)      (needs real ensures/invariants!)
+```
+
+- **`*_sim`** checks **compiler faithfulness**: does the generated Lean body behave identically to the original TypeScript body on every input? It catches lowering bugs even when `ensures` is weak — for instance, on `countKeep([keep, keep])` (BUG-01), pre-fix `lsc` emitted Lean returning `0` instead of JavaScript's `2`; `prove_correct` passed because `0` still satisfied `-1 ≤ res ≤ items.length`, whereas `countKeep_sim` rejected it immediately (`2 ≠ 0`).
+- **`prove_correct`** checks **algorithm correctness**: does the method satisfy your `requires`/`ensures`/`invariant` contract and avoid runtime hazards? `*_sim` alone would happily certify that a buggy TypeScript `binarySearch` compiles to an equally buggy Lean `binarySearch`; `prove_correct` is what proves your algorithm right.
+- **Contract boundary:** Together they prove **TS body ⊨ Lean spec**, while still trusting that `lsc` translated your `//@ requires`/`//@ ensures` annotations into the intended Lean spec.
+
 ---
 
 ## 2. Core Methodology: One Generic `Sim` Judgment (`LemmaScriptValidate/Sim.lean`)

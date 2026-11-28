@@ -21,6 +21,23 @@ Removes LemmaScript's **imperative body lowering** (`lsc`'s control-flow, expres
 - **Guarantee:** Proves partial correctness + crash-freedom (`¬ FuncFail` and every terminating `TSCore` execution satisfies `post`), with zero Mathlib dependency and only Lean's standard kernel axioms (`[propext, Classical.choice, Quot.sound]`). See [REPORT.md](REPORT.md#5-honest-boundaries--next-steps-for-lemmascript) for full details.
 - **TCB boundary (contracts):** `*_ts_sound` reuses the Velvet `requires` / `ensures` propositions emitted in `.def.lean`, so `lsc`'s translation of `//@ requires` / `//@ ensures` annotations (as well as Lean 4, `TSCore.lean`, and the fail-closed `ts.createSourceFile` walker in `tools/gen-valid.mjs`) remains trusted. Weakening a generated postcondition to `True` in `.def.lean` is not caught by body simulation alone.
 
+## How It Catches Bugs That Verification Misses
+
+Velvet's `prove_correct` never sees your TypeScript — it only checks whether the *generated* Lean method satisfies the spec, not whether that Lean method matches your TypeScript.
+
+For example, in LemmaScript's checked-in `forContinue.ts` (`countKeep`, **BUG-01**), pre-fix `lsc` hoisted `let mut _loopRet := count` before the loop, so the generated Lean method returned `0` on `[keep, keep]` while JavaScript returned `2`. Because `0` still satisfied `-1 ≤ \result ≤ items.length`, `prove_correct` passed — yet `countKeep_sim` failed immediately because `2 ≠ 0`.
+
+```text
+  TS body  ══(*_sim)══►  Lean body  ──(prove_correct)──►  Lean spec
+              ▲                            ▲
+     catches compiler bugs        catches bugs in YOUR code
+   (even with weak ensures!)      (needs real ensures/invariants!)
+```
+
+- **`*_sim` checks the compiler:** proves the generated Lean body computes the exact same result (and fails on the exact same hazards) as the TypeScript body on every input — even when `ensures` is weak.
+- **`prove_correct` checks your algorithm:** proves the Lean body satisfies your `requires`/`ensures`/`invariant` contract and never crashes.
+- **Together (`*_ts_sound` via `Sim.sound_of_triple`):** proves your **TypeScript body** satisfies the **Lean spec** (leaving only the translation of `//@ requires`/`//@ ensures` into that Lean spec in the TCB).
+
 ## Architecture
 
 ```text

@@ -11,6 +11,7 @@ Removes LemmaScript's **imperative body lowering** (`lsc`'s control-flow, expres
 - **[LOG.md](LOG.md)** — Soundness bug log tracking bugs found during translation validation, formal `¬Sim` refutations, and upstream PRs.
 - **[BUG_HUNT.md](BUG_HUNT.md)** — Playbook for finding, formally refuting (`¬Sim`), and fixing soundness bugs in LemmaScript (Lean & Dafny).
 - **[TUTORIAL.md](TUTORIAL.md)** — Walkthrough of the Lean 4 implementation and generated proofs.
+- **[TODO.md](TODO.md)** — Roadmap for shrinking the TCB, scaling auto-generation, and upcoming bug-hunting frontiers.
 
 ## Scope & Current Boundaries
 

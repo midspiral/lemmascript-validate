@@ -176,7 +176,7 @@ for (const m of audit.stdout.matchAll(/'([^']+)' depends on axioms: \[([^\]]*)\]
   }
 }
 
-console.log("\n── Certified LemmaScript Functions (lsc removed from TCB) ───────────────────────────────");
+console.log("\n── Certified LemmaScript Functions (body lowering validated; requires/ensures specs trusted) ──");
 for (const t of certifiedTheorems) {
   const ax = axiomMap.get(t.thm);
   if (!ax) throw new Error(`Missing axiom audit output for ${t.thm}`);

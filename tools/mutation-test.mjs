@@ -83,9 +83,13 @@ function isolateVelvetOnly(src, label) {
 const SYNTAX_OR_ENV_RE =
   /unterminated comment|unexpected token|expected token|unexpected end of input|invalid syntax|unknown module prefix|bad import|unknown identifier|unknown constant|unknown tactic/i;
 
+const RESOURCE_LIMIT_RE =
+  /deterministic timeout|maximum recursion depth has been reached|maxHeartbeats|maxRecDepth|out of memory|stack overflow|deep recursion was detected/i;
+
 /** Classify a Lean run on `simOnly` text: distinguish genuine `*_sim` proof
- *  rejections (errors strictly inside Section 3 with no syntax/timeout faults)
- *  from broken harnesses, syntax errors, elaboration errors in Section 1/2, or timeouts. */
+ *  rejections (errors strictly inside Section 3 with no syntax, resource-limit,
+ *  or wall-clock timeout faults) from broken harnesses, syntax errors,
+ *  elaboration errors in Section 1/2, or timeouts. */
 function classifySimResult(res, filePath, sec3StartLine) {
   if (res.timedOut) {
     return { kind: "timeout", detail: "Lean timed out before completing *_sim check" };
@@ -94,6 +98,10 @@ function classifySimResult(res, filePath, sec3StartLine) {
     return { kind: "escaped", detail: "Lean exited 0 (proof accepted mutated translation)" };
   }
   const combined = `${res.stdout}\n${res.stderr}`;
+  const limitHit = combined.match(RESOURCE_LIMIT_RE);
+  if (limitHit) {
+    return { kind: "resource_limit", detail: `Lean hit internal resource limit (${limitHit[0]}): ${combined.trim().split("\n")[0]}` };
+  }
   const syntaxHit = combined.match(SYNTAX_OR_ENV_RE);
   if (syntaxHit) {
     return { kind: "syntax_error", detail: `Lean reported syntax/env error (${syntaxHit[0]}): ${combined.trim().split("\n")[0]}` };
@@ -361,7 +369,7 @@ try {
     }
   }
   console.log(
-    `\nMutation test summary: ${caught}/${mutations.length} caught by *_sim proof rejection, ${escaped} escaped, ${invalid} invalid (syntax/pre-sim/timeout).`
+    `\nMutation test summary: ${caught}/${mutations.length} caught by *_sim proof rejection, ${escaped} escaped, ${invalid} invalid (syntax/resource-limit/pre-sim/timeout).`
   );
   if (escaped > 0 || invalid > 0) process.exit(1);
 } finally {

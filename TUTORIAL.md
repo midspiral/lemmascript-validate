@@ -275,7 +275,7 @@ A generated `*Valid.lean` file always has **4 sections**:
 
 | Component | Status | Notes |
 |---|---|---|
-| LemmaScript `lsc` (`extract`, `resolve`, `transform`, `narrow`, `peephole`, `lean-emit`) | **Untrusted** | Completely removed from the TCB for validated files |
+| LemmaScript `lsc` imperative body lowering (`extract`, `resolve`, `transform`, `narrow`, `peephole`, `lean-emit`) | **Untrusted** | Removed from the TCB for validated functions (contract spec translation stays trusted — see last row) |
 | `tools/gen-valid.mjs` proof generator | **Untrusted** | Lean 4 independently checks every generated proof |
 | Lean 4 kernel + `Std.Internal.Do` | Trusted | Standard proof assistant TCB |
 | `TSCore` semantics (`TSCore.lean`) | Trusted | Small (~200 LoC), empirically grounded against Node.js via `diff-test.mjs` |

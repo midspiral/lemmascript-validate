@@ -267,8 +267,21 @@ function parseTsFunctions(tsSrc, fileName) {
     if (!ts.isFunctionDeclaration(stmt) || !stmt.name || !stmt.body) {
       throw new Error(`Unsupported top-level declaration (${ts.SyntaxKind[stmt.kind]}) in ${fileName}`);
     }
+    if (stmt.asteriskToken) {
+      throw new Error(`Generator functions are not supported in TSCore: ${stmt.name.text}`);
+    }
+    if (stmt.typeParameters && stmt.typeParameters.length > 0) {
+      throw new Error(`Generic functions are not supported in TSCore: ${stmt.name.text}`);
+    }
+    for (const mod of stmt.modifiers ?? []) {
+      if (mod.kind !== ts.SyntaxKind.ExportKeyword) {
+        throw new Error(
+          `Unsupported function modifier (${ts.SyntaxKind[mod.kind]}) on ${stmt.name.text} in ${fileName}`
+        );
+      }
+    }
     const params = stmt.parameters.map((p) => {
-      if (!ts.isIdentifier(p.name) || p.dotDotDotToken || p.questionToken || p.initializer) {
+      if (!ts.isIdentifier(p.name) || p.dotDotDotToken || p.questionToken || p.initializer || (p.modifiers && p.modifiers.length > 0)) {
         throw new Error(`Unsupported parameter in ${stmt.name.text}: ${p.getText(sf)}`);
       }
       return { name: p.name.text, tsType: convertTypeNode(p.type) };

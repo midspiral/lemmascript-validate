@@ -9,6 +9,7 @@ import Generated.CountOddsValid
 import Generated.CountKeepValid
 import Generated.SwitchEmptyArmValid
 import Generated.FloorDivValid
+import Generated.SwitchGuardedBreakValid
 import Generated.NullishValid
 import Generated.OptionReassignValid
 import Generated.SwapValid

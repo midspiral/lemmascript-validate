@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Differential conformance tester (Gap 1: Node.js runtime <-> Lean TSCore semantics)
- * across all 11 validated LemmaScript functions + the live-alias counterexample.
+ * across all validated LemmaScript functions + the live-alias counterexample.
+ * Set LEMMASCRIPT_DIR to override the default ../LemmaScript checkout path.
  */
 
 import { spawnSync } from "node:child_process";
@@ -13,7 +14,10 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 const tscEvalBin = path.join(repoRoot, ".lake", "build", "bin", "tsc-eval");
-const examplesDir = path.resolve(repoRoot, "..", "LemmaScript", "examples");
+const lsDir = process.env.LEMMASCRIPT_DIR
+  ? path.resolve(process.env.LEMMASCRIPT_DIR)
+  : path.resolve(repoRoot, "..", "LemmaScript");
+const examplesDir = path.join(lsDir, "examples");
 
 function loadTsFn(filePath, fnName) {
   let src = readFileSync(filePath, "utf8");
@@ -217,5 +221,25 @@ for (const [a, b] of [[7, 2], [-7, 2], [7, -2], [-7, -2], [6, -2], [-6, -2], [0,
   check(`floorDiv(${a},${b})`, Math.floor(a / b), ["floorDiv", `${a}`, `${b}`]);
 }
 
-console.log(`Differential testing (17 validated functions + liveAliasSwap): ${passed} passed, ${failed} failed.`);
+// 7e. switchGuardedBreak (4 cases — REAL BUG #4 FIX: guarded break inside switch in loop, Dafny + Lean)
+for (const [tag, code] of [["a", 0], ["b", 1]]) {
+  for (const flag of [true, false]) {
+    const jsRes = (() => {
+      let count = 0;
+      let i = 0;
+      while (i < 2) {
+        switch (tag) {
+          case "a": if (flag) break; count += 10; break;
+          case "b": break;
+        }
+        count += 1;
+        i += 1;
+      }
+      return count;
+    })();
+    check(`switchGuardedBreak("${tag}",${flag})`, jsRes, ["switchGuardedBreak", `${code}`, `${flag}`]);
+  }
+}
+
+console.log(`Differential testing (18 validated functions + liveAliasSwap): ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

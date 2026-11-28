@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Clone Velvet fork
+        run: test -d ../velvet || git clone --branch lemma2 https://github.com/namin/velvet.git ../velvet
+
+      - name: Clone LemmaScript
+        run: test -d ../LemmaScript || git clone --branch main https://github.com/midspiral/LemmaScript.git ../LemmaScript
+
+      - name: Setup Lean & build core
+        uses: leanprover/lean-action@v1
+        with:
+          use-github-cache: 'true'
+          lake-package-directory: '.'
+          build-args: 'LemmaScriptValidate'
+
+      - name: Validate certificates & audit axioms
+        run: node tools/validate.mjs
+
+      - name: Differential conformance testing (Node.js vs TSCore)
+        run: node tools/diff-test.mjs
+
+      - name: Mutation testing (unsound translation rejection)
+        run: node tools/mutation-test.mjs

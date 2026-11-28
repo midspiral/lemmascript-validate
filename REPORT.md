@@ -2,7 +2,7 @@
 
 This report documents `lemmascript-validate`, an instantiation of **per-run formal translation validation** — adapted from Parthasarathy et al. (OOPSLA 2024), *"Towards Trustworthy Automated Program Verifiers: Formally Validating Translations into an Intermediate Verification Language"* — for **LemmaScript**'s Lean 4 (**Velvet 2**) backend.
 
-Rather than verifying LemmaScript's compiler (`lsc`) once and for all, `lemmascript-validate` produces a Lean 4 forward-simulation certificate for each translated function, removing `lsc` (and Velvet's VC generator) from the trusted computing base (TCB). Stress-testing the approach on LemmaScript's hardest lowering passes also uncovered and fixed a **real soundness bug in `lsc`'s Lean backend** (`eliminateReturnInLoops` on `examples/forContinue.ts`).
+Rather than verifying LemmaScript's compiler (`lsc`) once and for all, `lemmascript-validate` produces a Lean 4 forward-simulation certificate for each translated function, removing `lsc` (and Velvet's VC generator) from the trusted computing base (TCB). Stress-testing the approach on LemmaScript's hardest lowering passes also uncovered multiple **real soundness bugs in `lsc`**—starting with `eliminateReturnInLoops` on `examples/forContinue.ts` (`countKeep`), followed by dropped empty `switch` arms (`matchToIfChains`), signed floor division (`Int.ediv` vs `Int.fdiv`), and guarded `break` inside `switch` (see [LOG.md](LOG.md) for the full bug tracker).
 
 ---
 
@@ -121,7 +121,9 @@ Beyond the 6 auto-generated core examples (`clamp`, `arraySum`, `linearSearch`, 
 | **Auto-generated core (6)** | `clamp.ts`, `arraySum.ts`, `linearSearch.ts`, `maxElement.ts`, `isSorted.ts`, `binarySearch.ts` | 6 functions | Conditionals, `while` + `break`, `Math.floor(a / b)` (`Int.fdiv`), `Nat`/`Int` coercions, sortedness specs — generated automatically by `tools/gen-valid.mjs`. |
 | **`for..of` → range `forIn`** | `arrayContains.ts` | `arrayContains` | JS `for (const x of arr)` with `break` ↔ Velvet `for _x_idx in [:_rangeStop0]` (`Loop.Gadget.forInPureWithInvAndDone`). |
 | **C-style `for` + `continue` + `%`** | `forContinue.ts` | `countOdds` | Un-lowered `for (let i = 0; i < xs.length; i = i + 1)` with `if (xs[i]! % 2 === 0) continue;` ↔ Velvet `while` with `continue`-inversion, duplicated `i := i + 1`, and `Int.tmod`. |
-| **Early `return` in loops** | `forContinue.ts` | `countKeep` (+ pre-fix refutation) | `for` + `switch` + `continue` + early `return` ↔ `_loopRet : Option Int` + guarded post-loop fallthrough. |
+| **Early `return` in loops** | `forContinue.ts` | `countKeep` (+ pre-fix refutation) | `for` + `switch` + `continue` + early `return` ↔ `_loopRet : Option Int` + guarded post-loop fallthrough (BUG-01, PR #411). |
+| **Empty `switch` arms** | `switchEmptyArm` (BUG-02) | `switchEmptyArm` (+ pre-fix refutation) | Empty `case "a": break;` before non-empty `default:` preserved as `if ... then pure () else ...` instead of dropped (PR #412). |
+| **Signed `Math.floor(a / b)`** | `floorDiv` (BUG-03) | `floorDiv` (+ pre-fix refutation) | Negative-divisor `Math.floor(a / b)` ↔ `Int.fdiv` instead of Lean's Euclidean `/` (`Int.ediv`). |
 | **3-valued `Nullish`, narrowing, `Pure.*`** | `nullish.ts` | `classifyNullish`, `defaultNullish`, `incrementNullish` | `null ≠ undefined`, short-circuiting `??` (`0 ?? fb === 0`), imperative early `return` validated against `Pure.*` mirrors, dependent `if _h3 : !value.isNull && !value.isUndefined` + `Nullish.get (by grind)`. |
 | **Narrowed-optional reassignment (PR #408)** | `optionReassign.ts` | `reassignInIf`, `reassignAfterEarlyReturn` (+ pre-fix refutation) | Post-PR-#408 `if` + `checkedUnwrap` validated; pre-PR-#408 stale `someMatch` binder formally refuted (`reassignInIf_prePR408_not_sim`) even though Velvet proves false `res = 1`. |
 | **Mutable arrays & reference aliasing** | `swap.ts` | `swap` (+ live-alias refutation) | Heap-aliased `let result = arr; result[i] = result[j]; result[j] = tmp` validated against pure `Array.set!` (dead alias); live-alias read (`result[j] = arr[i]`) formally refuted (`liveAliasSwap_not_sim`) even though Velvet proves pure `swap`. |
@@ -133,15 +135,17 @@ Beyond the 6 auto-generated core examples (`clamp`, `arraySum`, `linearSearch`, 
 ### End-to-End Pipeline (`node tools/validate.mjs`)
 Running `node tools/validate.mjs` regenerates certificates, checks all proofs in Lean 4, and audits `#print axioms` on every theorem:
 
-- **Lean 4 build:** `123/123` jobs, **0 errors, 0 warnings, 0 `sorry`**, zero Mathlib dependency.
-- **Certified functions:** **15/15 LemmaScript functions** certified (`*_ts_sound`), each depending solely on Lean's standard kernel axioms `[propext, Classical.choice, Quot.sound]`.
-- **Formal soundness refutations:** **3/3 unsound lowerings formally proven impossible (`¬ tsFuncSim`)** — all three in cases where Velvet's `prove_correct` **passes**:
-  1. `countKeep_preFix_not_sim` — real pre-fix `_loopRet` bug found in `forContinue.def.lean`,
-  2. `reassignInIf_prePR408_not_sim` — real pre-PR-#408 stale `someMatch` binder regression,
-  3. `liveAliasSwap_not_sim` — live-alias array mutation under pure value semantics.
+- **Lean 4 build:** **0 errors, 0 warnings, 0 `sorry`**, zero Mathlib dependency.
+- **Certified functions:** **17/17 LemmaScript functions** certified (`*_ts_sound`), each depending solely on Lean's standard kernel axioms `[propext, Classical.choice, Quot.sound]`.
+- **Formal soundness refutations:** **5/5 unsound lowerings formally proven impossible (`¬ tsFuncSim`)** — all five in cases where Velvet's `prove_correct` **passes**:
+  1. `countKeep_preFix_not_sim` — real pre-fix `_loopRet` bug found in `forContinue.def.lean` (BUG-01, PR #411),
+  2. `switchEmptyArm_preFix_not_sim` — real pre-fix dropped empty `switch` arm in `matchToIfChains` (BUG-02, PR #412),
+  3. `floorDiv_preFix_not_sim` — real pre-fix `Math.floor(a / b)` lowering to Euclidean `Int.ediv` instead of `Int.fdiv` (BUG-03),
+  4. `reassignInIf_prePR408_not_sim` — real pre-PR-#408 stale `someMatch` binder regression,
+  5. `liveAliasSwap_not_sim` — live-alias array mutation under pure value semantics.
 
 ### Grounding & Sensitivity Suites
-- **Differential conformance (`node tools/diff-test.mjs`):** **`580/580` passed**, 0 failed comparing Node.js (`v26.12.1`) against Lean's `tsc-eval` across all 15 validated functions + `liveAliasSwap` (covering negative `%`, `0 ?? fallback`, `null ≠ undefined`, `swap` with `i === j`, and mixed `keep`/`skip`/`stop` arrays for `countKeep`).
+- **Differential conformance (`node tools/diff-test.mjs`):** **`595/595` passed**, 0 failed comparing Node.js against Lean's `tsc-eval` across all 17 validated functions + `liveAliasSwap` (covering negative `%`, signed `Math.floor(a / b)` across all 4 sign quadrants, empty `switch` cases, `0 ?? fallback`, `null ≠ undefined`, `swap` with `i === j`, and mixed `keep`/`skip`/`stop` arrays for `countKeep`).
 - **Mutation testing (`node tools/mutation-test.mjs`):** **`16/16` unsound translations caught by `*_sim`, `0` escaped** (isolating `*_sim` with `prove_correct` removed). Three mutations (`clamp → return lo`, `swap` live-alias, and `optionReassign` pre-PR-#408) also assert `checkVelvetStillPasses: true` — confirming Velvet passes while `*_sim` catches them. Conversely, a semantically equivalent mutant (`result < lo` → `result ≤ lo` in `clamp`) was rightly accepted, confirming `*_sim` checks behavioral equivalence rather than brittle syntax.
 
 ### Codebase Footprint
@@ -150,7 +154,7 @@ Running `node tools/validate.mjs` regenerates certificates, checks all proofs in
 | Target-side generic simulation core | `Sim.lean`, `Range.lean` | 437 | Generic 3-outcome `Sim`, `BSim`, `Sim.comp`, `Sim.whileLoopTotal`, `Sim.forInList`/`forInRange`, `Sim.sound_of_triple`. |
 | TypeScript core operational semantics | `TSCore.lean`, `Nullish.lean` | 664 | Deep-embedded AST, reference heap (`State := Env × Heap`), 3-valued `Nullish`, `for..of`, C-style `for` + `continue`, `Int.tmod`/`Int.fdiv`. |
 | Syntax-directed lowering rules & tactics | `SimRules.lean`, `Tactic.lean` | 2,171 | Compositional rules (`ts_arrSet_nat`, `ts_forOf_range`, `ts_forLoop_while_total`, `ts_dite_cont`, `ts_seq_ite_skip_func`) + `ts_eval`/`ts_rel`/`ts_leaf`. |
-| Per-program certificates (12 modules, 15 fns) | `Generated/*Valid.lean` | 2,870 | 6 auto-generated + 6 stress-test/regression certificates & refutations. |
+| Per-program certificates (14 modules, 17 fns) | `Generated/*Valid.lean` | 3,332 | 6 auto-generated + 8 stress-test/regression certificates & refutations. |
 
 ---
 
@@ -159,4 +163,4 @@ Running `node tools/validate.mjs` regenerates certificates, checks all proofs in
 1. **Partial correctness + crash-freedom vs. TS termination:** Forward `Sim` proves *"TS never crashes, and every terminating run satisfies `post`."* Proving total termination of `TSCore` (`∃ vh, FuncRet fAST init vh`) requires an additional lockstep step-bound theorem in `Sim.whileLoopTotal` (straightforward for deterministic `TSCore` loops since Velvet already proves loop termination).
 2. **`TSCore` modeling assumptions:** `TSCore` models JS `number` as mathematical `Int` (matching LemmaScript's integer subset, without IEEE-754 precision loss beyond $2^{53}$) and does not yet model strings, maps/sets, closures, exceptions, or records/tagged unions (in `CountKeepValid.lean`, `Kind` was encoded via integer tags). Expanding `TSCore` incrementally is straightforward and guarded by `diff-test.mjs`.
 3. **Aliasing assumptions become explicit instead of silent:** Because LemmaScript's `alias-check-pass.ts` is intra-procedural, cross-function aliasing (e.g., a caller reading `a` after `swap(a, 0, 1)`, or passing `f(a, a)`) is outside `lsc`'s static checker. With a heap-aware `TSCore`, `swap_ts_sound` explicitly states that heap slot `0` was mutated in place, and multi-array functions require explicit disjointness hypotheses (`loc₁ ≠ loc₂`), preventing silent unsoundness under composition.
-4. **Automating the remaining lowering patterns:** `tools/gen-valid.mjs` currently auto-generates 6 of the 12 modules (`clamp`, `arraySum`, `linearSearch`, `maxElement`, `isSorted`, `binarySearch`). Extending its generator to emit the `for..of`, `for`+`continue`, `Nullish`, `Option`, and `arrSet` proof templates — and parsing `//@ requires`/`//@ ensures` independently of `.def.lean` — would turn `node tools/validate.mjs` into an automated CI gate across LemmaScript's Lean example suite.
+4. **Automating the remaining lowering patterns:** `tools/gen-valid.mjs` currently auto-generates 6 of the 14 modules (`clamp`, `arraySum`, `linearSearch`, `maxElement`, `isSorted`, `binarySearch`). Extending its generator to emit the `for..of`, `for`+`continue`, `Nullish`, `Option`, and `arrSet` proof templates — and parsing `//@ requires`/`//@ ensures` independently of `.def.lean` — would turn `node tools/validate.mjs` into an automated CI gate across LemmaScript's Lean example suite.

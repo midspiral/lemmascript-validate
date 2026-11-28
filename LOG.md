@@ -6,14 +6,15 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
 
 | ID | Pass / Location | Backend | Bug | Formal `¬Sim` Refutation | Upstream PR | Status |
 |---|---|---|---|---|---|---|
-| **BUG-01** | `eliminateReturnInLoops` (`tools/src/transform.ts`) | Lean | Pre-loop snapshot of fallthrough `return` loses loop updates and swallows post-loop statements (`countKeep([keep, keep])`: JS `2`, Lean `0`) | [`CountKeepValid.lean`](Generated/CountKeepValid.lean) (`countKeep_preFix_not_sim`) | [midspiral/LemmaScript#411](https://github.com/midspiral/LemmaScript/pull/411) | PR open (CI running; updated to `Option T` + `freshName`) |
+| **BUG-01** | `eliminateReturnInLoops` (`tools/src/transform.ts`) | Lean | Pre-loop snapshot of fallthrough `return` loses loop updates and swallows post-loop statements (`countKeep([keep, keep])`: JS `2`, Lean `0`) | [`CountKeepValid.lean`](Generated/CountKeepValid.lean) (`countKeep_preFix_not_sim`) | [midspiral/LemmaScript#411](https://github.com/midspiral/LemmaScript/pull/411) | **Merged** (`ea8c58a`) |
 | **BUG-02** | `matchToIfChains` (`tools/src/transform.ts:2267`) & `lean-emit.ts` | Lean | Empty `case` arm (`armBody.length === 0`) is skipped and falls into non-empty `default:` / final exhaustive arm (`switchEmptyArm("a")`: JS `0`, Lean `1`) | [`SwitchEmptyArmValid.lean`](Generated/SwitchEmptyArmValid.lean) (`switchEmptyArm_preFix_not_sim`) | [midspiral/LemmaScript#412](https://github.com/midspiral/LemmaScript/pull/412) | **Merged** (`80c2051`) |
-| **BUG-03** | `Math.floor(a / b)` (`tools/src/transform.ts:1354-1378` & `lean-emit.ts:530`) | Lean | Lowers to Lean `/` (`Int.ediv`, Euclidean) instead of `Int.fdiv` (floor): `Math.floor(7 / -2)` is `-4` in JS vs `-3` in Lean | [`FloorDivValid.lean`](Generated/FloorDivValid.lean) (`floorDiv_preFix_not_sim`) | `fix-floor-div` branch (ready for PR) | Fixed locally, certified & refuted |
-| **BUG-04** | `extract.ts:1887` (`switch` `break` stripping) | **Dafny & Lean** | `stripExitBreaks` only strips top-level `break` in a `switch` clause; a guarded `if (flag) break;` inside a loop survives into `match`/`if` and breaks out of the **enclosing `while` loop** (`switchGuardedBreak("a", true)`: JS `2`, Dafny proves `0` with `1 verified, 0 errors`!) | Confirmed via `dafny verify` (Lean `¬Sim` pending) | Not yet opened | Confirmed (ready to fix) |
+| **BUG-03** | `Math.floor(a / b)` (`tools/src/transform.ts:1354-1378` & `lean-emit.ts:530`) | Lean | Lowers to Lean `/` (`Int.ediv`, Euclidean) instead of `Int.fdiv` (floor): `Math.floor(7 / -2)` is `-4` in JS vs `-3` in Lean | [`FloorDivValid.lean`](Generated/FloorDivValid.lean) (`floorDiv_preFix_not_sim`) | `origin/fix-floor-div` pushed (ready for PR) | Pushed, certified & refuted |
+| **BUG-04** | `extract.ts:1878-1928` (`switch` guarded `break` elimination) | **Dafny & Lean** | `stripExitBreaks` only stripped top-level `break` in a `switch` clause; a guarded `if (flag) break;` inside a loop survived into `match`/`if` and broke out of the **enclosing `while` loop** (`switchGuardedBreak("a", true)`: JS `2`, Dafny & Velvet both proved `0`!) | [`SwitchGuardedBreakValid.lean`](Generated/SwitchGuardedBreakValid.lean) (`switchGuardedBreak_preFix_not_sim`) + `dafny verify` | `fix-switch-guarded-break` branch (ready for PR) | Fixed locally, certified & refuted |
+| **BUG-05** | `matchToIfChains` (`tools/src/transform.ts:2297`, `ir.ts:98`) | Lean | Inferred union decl from first constructor name (`declWithVariant`) instead of scrutinee's resolved type; when two unions `A` and `B` share a variant `"skip"`, emits `t = A.skip` for `t : B` (flagged in PR #412 review) | N/A (ill-typed Lean) | `fix-match-union-type` branch (`69aff17`, ready for PR) | Fixed locally |
 
 > **Historical / already-fixed bugs also modeled in `lemmascript-validate`:**
 > - **Stale narrowed `someMatch` binder on reassignment** ([midspiral/LemmaScript#408](https://github.com/midspiral/LemmaScript/pull/408), merged upstream before this effort): pre-fix `reassignInIf` formally refuted by `reassignInIf_prePR408_not_sim` and post-fix certified by `reassignInIf_sim` in [`OptionReassignValid.lean`](Generated/OptionReassignValid.lean).
-> - **Soundness boundary — aliased array mutation (value-type lowering)**: `liveAliasSwap` formally refuted by `liveAliasSwap_not_sim` in [`HeapSwapValid.lean`](Generated/HeapSwapValid.lean) (known design boundary when two mutable references alias the same heap array).
+> - **Soundness boundary — aliased array mutation (value-type lowering)**: `liveAliasSwap` formally refuted by `liveAliasSwap_not_sim` in [`SwapValid.lean`](Generated/SwapValid.lean) (known design boundary when two mutable references alias the same heap array).
 
 ---
 
@@ -106,7 +107,7 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
   - `extract.ts:1887` strips switch exit `break`s via `b.filter(st => st.kind !== "break")`, which only removes *top-level* `break` statements in a clause.
   - A nested `break` inside an `if` branch (`if (flag) break;`) is left intact in the `switch` → `match` arm.
   - In Dafny (and Lean), `match` is not a `break` target, so the surviving `break` **escapes to the enclosing `while` / `for` loop**, silently changing control flow!
-- **Minimal counterexample (confirmed via local `/opt/homebrew/bin/dafny verify`):**
+- **Minimal counterexample (confirmed via `dafny verify`):**
   ```ts
   type Tag = "a" | "b";
   export function switchGuardedBreak(t: Tag, flag: boolean): number {

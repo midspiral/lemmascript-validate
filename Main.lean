@@ -122,6 +122,13 @@ def main (args : List String) : IO UInt32 := do
       IO.println (formatOutcome (evalStmt 1000 Generated.FloorDiv.floorDivAST st))
       return 0
     | _, _ => IO.eprintln "invalid args"; return 1
+  | ["switchGuardedBreak", tagStr, flagStr] =>
+    match tagStr.toInt?, (if flagStr == "true" then some true else if flagStr == "false" then some false else none) with
+    | some code, some fl =>
+      let st : State := { env := [("t", .int code), ("flag", .bool fl)] }
+      IO.println (formatOutcome (evalStmt 1000 Generated.SwitchGuardedBreak.switchGuardedBreakAST st))
+      return 0
+    | _, _ => IO.eprintln "invalid args"; return 1
   | ["classifyNullish", valStr] =>
     match parseNullishInt valStr with
     | .ok v =>

@@ -12,7 +12,8 @@
  *
  * Usage:
  *   node tools/gen-valid.mjs [exampleName ...]
- *   (defaults to: clamp linearSearch maxElement isSorted binarySearch)
+ *   (defaults to: clamp arraySum linearSearch maxElement isSorted binarySearch)
+ *   Set LEMMASCRIPT_DIR to override the default ../LemmaScript checkout path.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -21,7 +22,10 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-const lsExamplesDir = path.resolve(rootDir, "..", "LemmaScript", "examples");
+const lsDir = process.env.LEMMASCRIPT_DIR
+  ? path.resolve(process.env.LEMMASCRIPT_DIR)
+  : path.resolve(rootDir, "..", "LemmaScript");
+const lsExamplesDir = path.join(lsDir, "examples");
 const outDir = path.join(rootDir, "Generated");
 
 // ── 1. Lexer & Recursive-Descent Parser for TSCore Subset ───────────────────
@@ -1143,7 +1147,7 @@ for (const ex of targets) {
 }
 
 // Also keep any additional validation modules present in Generated/
-for (const extra of ["ArrayContainsValid", "CountOddsValid", "CountKeepValid", "SwitchEmptyArmValid", "FloorDivValid", "NullishValid", "OptionReassignValid", "SwapValid"]) {
+for (const extra of ["ArrayContainsValid", "CountOddsValid", "CountKeepValid", "SwitchEmptyArmValid", "FloorDivValid", "SwitchGuardedBreakValid", "NullishValid", "OptionReassignValid", "SwapValid"]) {
   if (existsSync(path.join(outDir, `${extra}.lean`)) && !imports.includes(`import Generated.${extra}`)) {
     imports.push(`import Generated.${extra}`);
   }

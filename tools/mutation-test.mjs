@@ -3,13 +3,14 @@
  * Mutation test for lemmascript-validate (runs all mutations in parallel):
  *
  * Injects realistic unsound translator bugs into the generated Velvet methods
- * in `Generated/*Valid.lean` across ALL 9 modules (including all 3 hard frontiers)
+ * in `Generated/*Valid.lean` across 11 modules (including all hard frontiers)
  * and verifies that the Lean 4 translation-validation proofs (`*_sim`) REJECT
  * every single mutated translation.
  *
- * Also checks two cases where Velvet's own `prove_correct` STILL PASSES on the
- * buggy translation (`clamp` -> `return lo` and `swap` live-alias), demonstrating
- * why translation validation is necessary to remove `lsc` from the TCB!
+ * Also checks three cases where Velvet's own `prove_correct` STILL PASSES on the
+ * buggy translation (`clamp` -> `return lo`, `swap` live-alias, and `optionReassign`
+ * pre-PR-#408), demonstrating why translation validation is necessary to remove
+ * `lsc` from the TCB!
  */
 
 import { spawn, spawnSync } from "node:child_process";

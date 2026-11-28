@@ -37,13 +37,13 @@ Velvet's `prove_correct` proves `f.spec : Triple (f s) pre post False`, meaning 
 - **TS cannot crash:** If `fAST` crashed, clause (2) would force `f s = none`, contradicting `f.spec`.
 - **Every TS return satisfies `post`:** If `fAST` returns `t'`, clause (1) gives `f s = some s'` with `R_out t' s'`, and `f.spec` gives `post s'`.
 
-$$
-\underbrace{\texttt{fAST}\text{ runs}}_{\text{TSCore}}
-\;\xrightarrow{\;\texttt{f\_sim}\;}\;
-\underbrace{\text{Velvet's }\texttt{f}\text{ runs}}_{\text{eliminated from final theorem}}
-\;\xrightarrow{\;\texttt{f.spec}\;}\;
+```math
+\underbrace{\mathtt{fAST}\text{ runs}}_{\text{TSCore}}
+\;\xrightarrow{\;\mathtt{f\_sim}\;}\;
+\underbrace{\text{Velvet's }\mathtt{f}\text{ runs}}_{\text{eliminated from final theorem}}
+\;\xrightarrow{\;\mathtt{f.spec}\;}\;
 \underbrace{\text{spec holds}}_{\text{postcondition}}
-$$
+```
 
 ### The Foundational Bonus of Velvet 2 in Lean 4
 In the original Boogie/Viper paper, the IVL verifier and SMT solver (Z3) remain at the bottom of the TCB. Because **Velvet 2 is foundational inside Lean 4** (`velvet_vcgen` constructs Lean kernel proof terms rather than adding axioms), composing `f_sim` with `f.spec` inside Lean removes **both `lsc`'s body lowering and `velvet_vcgen`** from the TCB:
@@ -124,7 +124,7 @@ Beyond the 6 auto-generated core examples (`clamp`, `arraySum`, `linearSearch`, 
 | **Early `return` in loops** | `forContinue.ts` | `countKeep` (+ pre-fix refutation) | `for` + `switch` + `continue` + early `return` ↔ `_loopRet : Option Int` + guarded post-loop fallthrough (BUG-01, PR #411 merged). |
 | **Empty `switch` arms** | `switchEmptyArm` (BUG-02) | `switchEmptyArm` (+ pre-fix refutation) | Empty `case "a": break;` before non-empty `default:` preserved as `if ... then pure () else ...` instead of dropped (PR #412 merged). |
 | **Signed `Math.floor(a / b)`** | `floorDiv` (BUG-03) | `floorDiv` (+ pre-fix refutation) | Negative-divisor `Math.floor(a / b)` ↔ `Int.fdiv` instead of Lean's Euclidean `/` (`Int.ediv`, PR #413 merged). |
-| **Guarded `break` in `switch`** | `switchGuardedBreak` (BUG-04, Dafny + Lean) | `switchGuardedBreak` (+ pre-fix refutation) | Guarded `if (flag) break;` inside `switch` inside `while` rewritten so `break` exits only the `switch`, not the enclosing loop (PR #414). |
+| **Guarded `break` in `switch`** | `switchGuardedBreak` (BUG-04, Dafny + Lean) | `switchGuardedBreak` (+ pre-fix refutation) | Guarded `if (flag) break;` inside `switch` inside `while` rewritten so `break` exits only the `switch`, not the enclosing loop (PR #414 merged). |
 | **3-valued `Nullish`, narrowing, `Pure.*`** | `nullish.ts` | `classifyNullish`, `defaultNullish`, `incrementNullish` | `null ≠ undefined`, short-circuiting `??` (`0 ?? fb === 0`), imperative early `return` validated against `Pure.*` mirrors, dependent `if _h3 : !value.isNull && !value.isUndefined` + `Nullish.get (by grind)`. |
 | **Narrowed-optional reassignment (PR #408)** | `optionReassign.ts` | `reassignInIf`, `reassignAfterEarlyReturn` (+ pre-fix refutation) | Post-PR-#408 `if` + `checkedUnwrap` validated; pre-PR-#408 stale `someMatch` binder formally refuted (`reassignInIf_prePR408_not_sim`) even though Velvet proves false `res = 1`. |
 | **Mutable arrays & reference aliasing** | `swap.ts` | `swap` (+ live-alias refutation) | Heap-aliased `let result = arr; result[i] = result[j]; result[j] = tmp` validated against pure `Array.set!` (dead alias); live-alias read (`result[j] = arr[i]`) formally refuted (`liveAliasSwap_not_sim`) even though Velvet proves pure `swap`. |

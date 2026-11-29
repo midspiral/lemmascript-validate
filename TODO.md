@@ -21,9 +21,22 @@ Concrete next steps for shrinking the TCB, scaling automated certificate generat
   - `switch` with empty arms and guarded `break`
 - [ ] **Deterministic `congr_target` tactics:** Replace remaining `grind` calls in `congr_target` proofs with explicit `split`/`by_cases`/`simp`/`omega` so both valid builds and mutation rejections stay fast and never approach heartbeat limits.
 
-## 3. Next Bug-Hunting Frontiers in LemmaScript (Lean & Dafny)
+## 3. Filed Soundness Issues & Next Bug-Hunting Frontiers in LemmaScript
 
-See [BUG_HUNT.md](BUG_HUNT.md) for the workflow and PR review checklist.
+See [LOG.md](LOG.md) for full counterexamples and [BUG_HUNT.md](BUG_HUNT.md) for the workflow and PR review checklist.
+
+### Filed Upstream Issues (Ready for PRs + Formal `¬Sim` Modules)
+- [ ] **BUG-06** ([midspiral/LemmaScript#422](https://github.com/midspiral/LemmaScript/issues/422), Dafny & Lean): `ruleNullishIndex` / `ruleOptChainIndex` on `(T | undefined)[]` arrays.
+- [ ] **BUG-07** ([midspiral/LemmaScript#423](https://github.com/midspiral/LemmaScript/issues/423), Dafny & Lean): `for..in` on arrays iterates element values instead of string index keys.
+- [ ] **BUG-08** ([midspiral/LemmaScript#424](https://github.com/midspiral/LemmaScript/issues/424), Dafny & Lean): `Object.values(map)` / `Object.entries(map)` unwraps to `Map` iteration instead of `[]`.
+- [ ] **BUG-09** ([midspiral/LemmaScript#425](https://github.com/midspiral/LemmaScript/issues/425), Dafny): Bitwise `<<`, `>>`, `&`, `|` omit JS 32-bit `ToInt32` wraparound and `& 31` shift-count masking.
+- [ ] **BUG-10** ([midspiral/LemmaScript#426](https://github.com/midspiral/LemmaScript/issues/426), Lean): Array indexing and `.with`/`.includes`/`.indexOf` clamp negative `Int` indices to `0` via `Int.toNat`.
+- [ ] **Secondary findings to triage / file:**
+  - `null < 5` / `null <= 0` in `Nullish<T>` and `T | null` relational ops (`transform.ts:905-913,962-985`, reachable in specs & non-strict TS).
+  - `for..of` with nested `continue` emits `_x_idx := _x_idx + 1` to immutable `let _x_idx` on Lean (`transform.ts:2513-2514`).
+  - `eliminateReturnInLoops` misses `for..of` (`forin`) and nested `while`/`if`/`match` on Lean (`transform.ts:2218`).
+
+### Open Frontiers to Audit Next
 
 - [ ] **`continue` inside `switch` inside a loop:** Dual of BUG-04 (`#414`), plus labeled `break`/`continue` and early `return` inside nested loops.
 - [ ] **Reference aliasing & mutable data structures:** Passing aliased arrays/records/`Map`s into helpers or mutating through two aliases (turning the `liveAliasSwap` boundary into a systematic alias-soundness audit of `lsc`).

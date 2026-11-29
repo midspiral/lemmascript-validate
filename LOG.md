@@ -4,13 +4,18 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
 
 ## Summary
 
-| ID | Pass / Location | Backend | Bug | Formal `¬Sim` Refutation | Upstream PR | Status |
+| ID | Pass / Location | Backend | Bug | Formal `¬Sim` Refutation | Upstream Issue / PR | Status |
 |---|---|---|---|---|---|---|
 | **BUG-01** | `eliminateReturnInLoops` (`tools/src/transform.ts`) | Lean | Pre-loop snapshot of fallthrough `return` loses loop updates and swallows post-loop statements (`countKeep([keep, keep])`: JS `2`, Lean `0`) | [`CountKeepValid.lean`](Generated/CountKeepValid.lean) (`countKeep_preFix_not_sim`) | [midspiral/LemmaScript#411](https://github.com/midspiral/LemmaScript/pull/411) | **Merged** (`ea8c58a`) |
 | **BUG-02** | `matchToIfChains` (`tools/src/transform.ts:2267`) & `lean-emit.ts` | Lean | Empty `case` arm (`armBody.length === 0`) is skipped and falls into non-empty `default:` / final exhaustive arm (`switchEmptyArm("a")`: JS `0`, Lean `1`) | [`SwitchEmptyArmValid.lean`](Generated/SwitchEmptyArmValid.lean) (`switchEmptyArm_preFix_not_sim`) | [midspiral/LemmaScript#412](https://github.com/midspiral/LemmaScript/pull/412) | **Merged** (`80c2051`) |
 | **BUG-03** | `Math.floor(a / b)` (`tools/src/transform.ts:1354-1378` & `lean-emit.ts:509`) | Lean | Lowers to Lean `/` (`Int.ediv`, Euclidean) instead of `Int.fdiv` (floor): `Math.floor(7 / -2)` is `-4` in JS vs `-3` in Lean | [`FloorDivValid.lean`](Generated/FloorDivValid.lean) (`floorDiv_preFix_not_sim`) | [midspiral/LemmaScript#413](https://github.com/midspiral/LemmaScript/pull/413) | **Merged** (`2eea33c`) |
 | **BUG-04** | `extract.ts:1878-2006` (`switch` guarded `break` elimination) | **Dafny & Lean** | `stripExitBreaks` only stripped top-level `break` in a `switch` clause; a guarded `if (flag) break;` inside a loop survived into `match`/`if` and broke out of the **enclosing `while` loop** (`switchGuardedBreak("a", true)`: JS `2`, Dafny & Velvet both proved `0`!) | [`SwitchGuardedBreakValid.lean`](Generated/SwitchGuardedBreakValid.lean) (`switchGuardedBreak_preFix_not_sim`) + `dafny verify` | [midspiral/LemmaScript#414](https://github.com/midspiral/LemmaScript/pull/414) | **Merged** (`39698e2`) |
 | **BUG-05** | `matchToIfChains` (`tools/src/transform.ts:2297`, `ir.ts:98`) | Lean | Inferred union decl from first constructor name (`declWithVariant`) instead of scrutinee's resolved type; when two unions `A` and `B` share a variant `"skip"`, emits `t = A.skip` for `t : B` (flagged in PR #412 review) | N/A (ill-typed Lean) | [midspiral/LemmaScript#416](https://github.com/midspiral/LemmaScript/pull/416) | **Merged** |
+| **BUG-06** | `ruleNullishIndex` (`tools/src/narrow.ts:392-398`) | **Dafny & Lean** | `arr[i] ?? fallback` on `(T \| undefined)[]` lowers to `(0 <= i < arr.length) ? arr[i] : fallback` without unwrapping optional elements (`([undefined], 0, 99)`: JS `99`, Dafny & Lean prove `undefined`) | Confirmed via `tsc --strict` + Node.js + `dafny verify` | [midspiral/LemmaScript#422](https://github.com/midspiral/LemmaScript/issues/422) | **Issue filed** |
+| **BUG-07** | `Node.isForInStatement` (`tools/src/extract.ts:1834-1854`) | **Dafny & Lean** | `for (const k in arr)` on an array lowers to `for..of`, iterating element values instead of string index keys (`["foo", "bar"]`: JS `"01"`, Dafny & Lean prove `"foobar"`) | Confirmed via `tsc --strict` + Node.js + `dafny verify` | [midspiral/LemmaScript#423](https://github.com/midspiral/LemmaScript/issues/423) | **Issue filed** |
+| **BUG-08** | `Node.isForOfStatement` (`tools/src/extract.ts:1734-1749`) | **Dafny & Lean** | `Object.values(map)` / `Object.entries(map)` unwraps to bare `Map` iteration; in JS `Object.values(new Map(...))` is `[]` (`Map([["a", 10]])`: JS `0`, Dafny & Lean prove `10`) | Confirmed via `tsc --strict` + Node.js + `dafny verify` | [midspiral/LemmaScript#424](https://github.com/midspiral/LemmaScript/issues/424) | **Issue filed** |
+| **BUG-09** | Bitwise `<<`, `>>`, `&`, `\|` (`tools/src/dafny-emit.ts:627-656`) | Dafny | Lowers to unbounded `int` arithmetic without JS 32-bit `ToInt32` wraparound or `& 31` shift-count masking (`1 << 31`: JS `-2147483648` vs Dafny `2147483648`; `1 << 32`: JS `1` vs Dafny `4294967296`; `8 >> 32`: JS `8` vs Dafny `0`; `2147483648 \| 0`: JS `-2147483648` vs Dafny `2147483648`) | Confirmed via `tsc --strict` + Node.js + `dafny verify` | [midspiral/LemmaScript#425](https://github.com/midspiral/LemmaScript/issues/425) | **Issue filed** |
+| **BUG-10** | Array `.toNat` indexing (`transform.ts:1257,1422`, `lean-emit.ts:281,284`) | Lean | Signed `Int` indices wrapped in `Int.toNat` silently clamp negative indices to `0` (`[10,20,30].with(-1, 99)`: JS `[10,20,99]` vs Velvet `[99,20,30]`; `includes(10, -1)`: JS `false` vs Velvet `true`; `arr[-1]`: JS `undefined` vs Velvet `10`) | Confirmed via `tsc --strict` + Node.js + Velvet `prove_correct` | [midspiral/LemmaScript#426](https://github.com/midspiral/LemmaScript/issues/426) | **Issue filed** |
 
 > **Historical / already-fixed bugs also modeled in `lemmascript-validate`:**
 > - **Stale narrowed `someMatch` binder on reassignment** ([midspiral/LemmaScript#408](https://github.com/midspiral/LemmaScript/pull/408), merged upstream before this effort): pre-fix `reassignInIf` formally refuted by `reassignInIf_prePR408_not_sim` and post-fix certified by `reassignInIf_sim` in [`OptionReassignValid.lean`](Generated/OptionReassignValid.lean).
@@ -155,3 +160,66 @@ Tracks soundness bugs found in `LemmaScript` (`lsc`) during translation validati
 - **Fix (`fix-match-union-type`):**
   - Record `unionType?: string` on statement `match` nodes in `ir.ts`, populated from the scrutinee's resolved union type in `emitMatchStmt` and `emitSwitchStmt`, and require `s.unionType` (removing the `declWithVariant` fallback) in `matchToIfChains`.
   - Add regression tests for shared string unions, shared discriminated unions, and `Mode = "some" | "none"` alongside optional parameters in `tools/tests/match-union-type-lean.test.ts`.
+
+---
+
+## BUG-06: `ruleNullishIndex` skips unwrapping when array element type is optional/nullish (**Dafny & Lean**)
+
+- **Location:** `LemmaScript/tools/src/narrow.ts:392-398` (`ruleNullishIndex`) & `406-414` (`ruleOptChainIndex`).
+- **Backend:** **Both Dafny and Lean.**
+- **Upstream Issue:** [midspiral/LemmaScript#422](https://github.com/midspiral/LemmaScript/issues/422).
+- **What went wrong:**
+  - `ruleNullishIndex` fires before `ruleNullish` whenever the LHS of `??` is an array index (`arr[i] ?? fallback`), rewriting it unconditionally to `(0 <= i && i < arr.length) ? arr[i] : fallback` without checking if `arr[i]` is already `optional`/`nullish`.
+  - On `arr: (number | undefined)[] = [undefined]`, `i = 0`, `fallback: number | undefined = 99`, **JavaScript returns `99`** while **Dafny (`dafny verify` passed) and Lean prove `res === undefined` (`Option.None`)**.
+  - Similarly, `ruleOptChainIndex` fails to unwrap `Option<T>` on `(T | undefined)[]` for `arr[i]?.x`.
+
+---
+
+## BUG-07: `for..in` on arrays iterates element values instead of string index keys (**Dafny & Lean**)
+
+- **Location:** `LemmaScript/tools/src/extract.ts:1834-1854` (`Node.isForInStatement`), `resolve.ts:2562-2567`, `transform.ts:2507`.
+- **Backend:** **Both Dafny and Lean.**
+- **Upstream Issue:** [midspiral/LemmaScript#423](https://github.com/midspiral/LemmaScript/issues/423).
+- **What went wrong:**
+  - `extract.ts` lowers `for (const k in x)` identically to `for (const k of x)` (`kind: "forof"`).
+  - For `arr: string[] = ["foo", "bar"]`, **JavaScript iterates index keys `"0"`, `"1"`** (returning `"01"`), while **Dafny (`dafny verify` passed) and Lean iterate element values** and prove `res === "foobar"`.
+
+---
+
+## BUG-08: `Object.values(map)` and `Object.entries(map)` unwrap to `Map` iteration (**Dafny & Lean**)
+
+- **Location:** `LemmaScript/tools/src/extract.ts:1734-1749` (`Node.isForOfStatement`).
+- **Backend:** **Both Dafny and Lean.**
+- **Upstream Issue:** [midspiral/LemmaScript#424](https://github.com/midspiral/LemmaScript/issues/424).
+- **What went wrong:**
+  - `extract.ts` syntactically unwraps `Object.values(expr)` and `Object.entries(expr)` to bare `expr` before type checking.
+  - For a JavaScript `Map<K, V>`, `Object.values(new Map([["a", 10]]))` returns `[]` (entries are not own enumerable properties), so **JavaScript sums to `0`** while **Dafny (`dafny verify` passed) and Lean iterate the map and prove `res === 10`**.
+
+---
+
+## BUG-09: Dafny bitwise `<<`, `>>`, `&`, `|` omit JS 32-bit `ToInt32` wraparound and shift-count masking (**Dafny**)
+
+- **Location:** `LemmaScript/tools/src/dafny-emit.ts:627-656` & `1124-1146` (`Pow2`, `BitAnd`, `BitOr`).
+- **Backend:** Dafny.
+- **Upstream Issue:** [midspiral/LemmaScript#425](https://github.com/midspiral/LemmaScript/issues/425).
+- **What went wrong:**
+  - `x << n` lowers to `x * 2^n`, `x >> n` to `x / 2^n`, and `x | y` / `x & y` to unbounded `BitOr`/`BitAnd`, ignoring both ECMAScript's 32-bit signed `ToInt32` reduction and `& 31` shift-count masking.
+  - Confirmed via Node.js vs `dafny verify` (`0 errors`):
+    - `1 << 31`: JS `-2147483648` vs Dafny `2147483648`
+    - `1 << 32`: JS `1` vs Dafny `4294967296`
+    - `8 >> 32`: JS `8` vs Dafny `0`
+    - `2147483648 | 0`: JS `-2147483648` vs Dafny `2147483648`
+
+---
+
+## BUG-10: Lean array indexing and `.with`/`.includes`/`.indexOf` clamp negative `Int` indices to `0` via `Int.toNat` (**Lean**)
+
+- **Location:** `LemmaScript/tools/src/transform.ts:1257,1419-1423`, `builtins.ts:67-70,115-116`, `extract.ts:1400`, `lean-emit.ts:281,284`.
+- **Backend:** Lean (Velvet).
+- **Upstream Issue:** [midspiral/LemmaScript#426](https://github.com/midspiral/LemmaScript/issues/426).
+- **What went wrong:**
+  - Signed `Int` index arguments on Lean are wrapped in `.toNat`, where `(-1 : Int).toNat = 0`, silently erasing negative signs before bounds checks or JS relative-index normalization.
+  - Confirmed via Node.js vs Velvet `prove_correct` (all 3 false postconditions proved):
+    - `[10, 20, 30].with(-1, 99)`: JS `[10, 20, 99]` vs Velvet `[99, 20, 30]`
+    - `[10, 20, 30].includes(10, -1)`: JS `false` vs Velvet `true`
+    - `[10, 20][-1]` (and `arr[-1] = 99`): JS `undefined` (leaves `arr[0] === 10`) vs Velvet `10` (overwrites `arr[0] = 99`) with zero bounds error.

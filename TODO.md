@@ -1,17 +1,19 @@
 # Roadmap & Future Work (`lemmascript-validate`)
 
-Concrete next steps for shrinking the TCB, scaling automated certificate generation, and continuing soundness bug-hunting in [LemmaScript](https://github.com/midspiral/LemmaScript) (both Lean/Velvet and Dafny backends).
+Concrete next steps for **formal, for-all-inputs Lean 4 translation validation** of [LemmaScript](https://github.com/midspiral/LemmaScript) (following Parthasarathy et al., PLDI 2024).
+
+> **Scope note:** Counterexample-driven runtime transfer checking (comparing compiled Dafny models against Node.js executions to catch JS precision, NaN, bitwise, closure, aliasing, and mutation mismatches) is handled by the complementary sibling project [midspiral/lemmascript-crosscheck](https://github.com/midspiral/lemmascript-crosscheck). This roadmap stays focused on formal translation validation, shrinking the TCB, and formal `¬Sim` refutations in Lean 4.
 
 ---
 
 ## 1. Shrink the Remaining TCB
 
-- [x] **Independent contract translation (`//@ requires` / `//@ ensures`) for `live-gen` modules:** `tools/gen-valid.mjs` now parses `//@ requires`/`//@ ensures` directly from `.ts` (zero `.def.lean` scraping) and proves `P_src → P_velvet` and `Q_velvet → Q_src` inside `*_ts_sound` (mutation-tested with `ensures := True` and `requires := False`). Next: extend to the remaining `live-synced` modules as they become `live-gen`.
-- [ ] **Strict TypeScript type-checking in `tools/gen-valid.mjs`:** Upgrade from syntax-only `ts.createSourceFile` to `ts.createProgram` + `ts.getPreEmitDiagnostics` so malformed TypeScript is rejected before `TSCore` AST emission.
+- [x] **Independent contract translation (`//@ requires` / `//@ ensures`) for `live-gen` modules:** `tools/gen-valid.mjs` now parses `//@ requires`/`//@ ensures` directly from `.ts` (zero `.def.lean` scraping) and proves `P_src → P_velvet` and `Q_velvet → Q_src` inside `*_ts_sound` (mutation-tested with `ensures := True` and `requires := False`). Next: extend to the remaining 9 `live-synced` modules as they become `live-gen`.
+- [ ] **Strict TypeScript type-checking in `tools/gen-valid.mjs`:** Upgrade from syntax-only `ts.createSourceFile` to `ts.createProgram` + `ts.getPreEmitDiagnostics` so ill-typed TypeScript is rejected before `TSCore` AST emission.
 
 ## 2. Scale Auto-Generation (`live-gen` Coverage)
 
-- [ ] **Auto-generate the 9 `live-synced` frontier functions:** Teach `tools/gen-valid.mjs` to emit simulation proofs automatically for:
+- [ ] **Promote the 9 `live-synced` frontier functions to `live-gen` (body + contract validation):** Teach `tools/gen-valid.mjs` to emit simulation and contract-refinement proofs automatically for:
   - `for..of` (`arrayContains`)
   - C-style `for` + `continue` + `%` (`countOdds`)
   - Loop early-`return` via `Option T` (`countKeep`)
@@ -21,11 +23,17 @@ Concrete next steps for shrinking the TCB, scaling automated certificate generat
   - `switch` with empty arms and guarded `break`
 - [ ] **Deterministic `congr_target` tactics:** Replace remaining `grind` calls in `congr_target` proofs with explicit `split`/`by_cases`/`simp`/`omega` so both valid builds and mutation rejections stay fast and never approach heartbeat limits.
 
-## 3. Filed Soundness Issues & Next Bug-Hunting Frontiers in LemmaScript
+## 3. Total Correctness (Termination) & Deeper `TSCore` Semantics
+
+- [ ] **Total correctness (termination validation):** Extend `TSCore.lean` and `Sim.lean` so `*_ts_sound` proves `TSCore` **terminates** (matching Velvet's `velvet.semantics.termination "total"` and validating `//@ decreases` measures), rather than only crash-freedom and postcondition soundness when returning.
+- [ ] **Formal `¬Sim` refutations for filed Lean soundness bugs:** Extend `TSCore` where needed (e.g., negative/out-of-bounds array indexing returning `undefined` rather than clamping via `Int.toNat`) to add formal `¬ tsFuncSim` modules in `Examples/` for BUG-10 (`#426`), BUG-06 (`#422`), BUG-07 (`#423`), and BUG-08 (`#424`).
+- [ ] **Broader `TSCore` language coverage:** Extend `TSCore` and `tools/diff-test.mjs` to strings, records, discriminated unions, `Map`/`Set`, and multi-function call graphs (including recursive helper calls).
+
+## 4. Filed Soundness Issues & Remaining Formal Audit Frontiers
 
 See [LOG.md](LOG.md) for full counterexamples and [BUG_HUNT.md](BUG_HUNT.md) for the workflow and PR review checklist.
 
-### Filed Upstream Issues (Ready for PRs + Formal `¬Sim` Modules)
+### Filed Upstream Issues (Ready for PRs Once Pending LemmaScript PR Merges)
 - [ ] **BUG-06** ([midspiral/LemmaScript#422](https://github.com/midspiral/LemmaScript/issues/422), Dafny & Lean): `ruleNullishIndex` / `ruleOptChainIndex` on `(T | undefined)[]` arrays.
 - [ ] **BUG-07** ([midspiral/LemmaScript#423](https://github.com/midspiral/LemmaScript/issues/423), Dafny & Lean): `for..in` on arrays iterates element values instead of string index keys.
 - [ ] **BUG-08** ([midspiral/LemmaScript#424](https://github.com/midspiral/LemmaScript/issues/424), Dafny & Lean): `Object.values(map)` / `Object.entries(map)` unwraps to `Map` iteration instead of `[]`.
@@ -36,19 +44,8 @@ See [LOG.md](LOG.md) for full counterexamples and [BUG_HUNT.md](BUG_HUNT.md) for
   - `for..of` with nested `continue` emits `_x_idx := _x_idx + 1` to immutable `let _x_idx` on Lean (`transform.ts:2513-2514`).
   - `eliminateReturnInLoops` misses `for..of` (`forin`) and nested `while`/`if`/`match` on Lean (`transform.ts:2218`).
 
-### Open Frontiers to Audit Next
-
-- [ ] **`continue` inside `switch` inside a loop:** Dual of BUG-04 (`#414`), plus labeled `break`/`continue` and early `return` inside nested loops.
-- [ ] **Reference aliasing & mutable data structures:** Passing aliased arrays/records/`Map`s into helpers or mutating through two aliases (turning the `liveAliasSwap` boundary into a systematic alias-soundness audit of `lsc`).
+### Open Formal Audit Frontiers (Lean Backend & Spec Lowering)
 - [ ] **Spec-lowering soundness:** `forall`/`exists` bounds, `==>` with optional/nullish narrowing in `ensures`/`invariant`, and `\result` substitution when `lsc` rewrites `ensures` for `Option`/`Nullish`.
-- [ ] **Arithmetic & coercion boundaries:** `Nat` subtraction underflow under `//@ type x nat`, `Math.ceil`/`Math.trunc`/bitwise shifts (`>>`, `>>>`, `<<`), and negative/zero edge cases.
-- [ ] **Evaluation order & side effects:** Short-circuiting `&&`/`||`/`??`/`?.` and nested calls inside array indices or record spreads.
-
-## 4. Automated Cross-Backend Bug Hunter (JS vs. Dafny vs. Lean)
-
-- [ ] **Property-based differential soundness fuzzer:** Generate short LemmaScript programs (nested `switch`/`while`/`if`/`Option`/`Nullish`/arithmetic), run them in Node.js for ground-truth outputs, synthesize negated postconditions (`\result !== jsOutput`), and flag any program where either `dafny verify` or Velvet `prove_correct` succeeds on the false postcondition.
-
-## 5. Deeper `TSCore` Semantics & Termination
-
-- [ ] **Language coverage:** Extend `TSCore` and `tools/diff-test.mjs` to strings, records, discriminated unions, `Map`/`Set`, and multi-function call graphs (including recursive helper calls).
-- [ ] **Total correctness (termination):** Validate `//@ decreases` termination measures so `TSCore` is also proved to terminate, not only to be crash-free and postcondition-sound when it returns.
+- [ ] **`continue` inside `switch` inside a loop:** Dual of BUG-04 (`#414`), plus labeled `break`/`continue` and early `return` inside nested loops.
+- [ ] **Lean arithmetic & coercion boundaries:** `Nat` subtraction underflow under `//@ type x nat`, `Math.ceil`/`Math.trunc`/negative modulo `%`, and `Int`/`Nat` coercions.
+- [ ] **Evaluation order & short-circuiting:** Short-circuiting `&&`/`||`/`??`/`?.` and nested calls inside array indices or record spreads.

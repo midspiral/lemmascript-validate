@@ -39,13 +39,26 @@ See [LOG.md](LOG.md) for full counterexamples and [BUG_HUNT.md](BUG_HUNT.md) for
 - [ ] **BUG-08** ([midspiral/LemmaScript#424](https://github.com/midspiral/LemmaScript/issues/424), Dafny & Lean): `Object.values(map)` / `Object.entries(map)` unwraps to `Map` iteration instead of `[]`.
 - [ ] **BUG-09** ([midspiral/LemmaScript#425](https://github.com/midspiral/LemmaScript/issues/425), Dafny): Bitwise `<<`, `>>`, `&`, `|` omit JS 32-bit `ToInt32` wraparound and `& 31` shift-count masking.
 - [ ] **BUG-10** ([midspiral/LemmaScript#426](https://github.com/midspiral/LemmaScript/issues/426), Lean): Array indexing and `.with`/`.includes`/`.indexOf` clamp negative `Int` indices to `0` via `Int.toNat`.
+- [ ] **BUG-11** ([midspiral/LemmaScript#427](https://github.com/midspiral/LemmaScript/issues/427), Dafny & Lean): `nat`-typed arithmetic (`0 - x`) bypasses `JSRem` (Euclidean `%`) and Lean `Math.floor` `Int.fdiv`.
+- [ ] **BUG-12** ([midspiral/LemmaScript#428](https://github.com/midspiral/LemmaScript/issues/428), Lean): JS bitwise XOR `^` silently emits Lean exponentiation `^`.
+- [ ] **BUG-13** ([midspiral/LemmaScript#429](https://github.com/midspiral/LemmaScript/issues/429), Lean): Uncoerced `Nat` subtraction on `.length`/`.size` saturates at `0` in Lean.
+- [ ] **BUG-14** ([midspiral/LemmaScript#430](https://github.com/midspiral/LemmaScript/issues/430), Dafny): `String.prototype.split(sep, limit)` silently drops `limit`, violating `StringSplit` `>= 1` axiom.
+- [ ] **BUG-15** ([midspiral/LemmaScript#431](https://github.com/midspiral/LemmaScript/issues/431), Dafny & Lean): Mutating collection calls in expression position and optional chaining drop receiver mutation.
+- [ ] **BUG-16** ([midspiral/LemmaScript#432](https://github.com/midspiral/LemmaScript/issues/432), Lean): `JSString.indexOf` (empty needle) and `JSString.slice` (negative indices via `.toNat`) disagree with JS.
+- [ ] **BUG-17** ([midspiral/LemmaScript#433](https://github.com/midspiral/LemmaScript/issues/433), Dafny & Lean): `ruleDiscriminantChain` merges consecutive non-terminating discriminant `if`s into mutually exclusive `tagMatch`.
+- [ ] **BUG-18** ([midspiral/LemmaScript#434](https://github.com/midspiral/LemmaScript/issues/434), Dafny & Lean): Primitive type aliases (`boolean`/`string`) stay `user` and constant-fold truthiness to `true`.
+- [ ] **BUG-19** ([midspiral/LemmaScript#435](https://github.com/midspiral/LemmaScript/issues/435), Dafny / Lean pure): `x === undefined` on unconstrained generic `T` constant-folds to `false`.
+- [ ] **BUG-20** ([midspiral/LemmaScript#436](https://github.com/midspiral/LemmaScript/issues/436), Dafny & Lean): Default parameter values and destructuring defaults are silently dropped.
+- [ ] **BUG-21** ([midspiral/LemmaScript#437](https://github.com/midspiral/LemmaScript/issues/437), Dafny & Lean): Field compound assignment (`b.x %= 3`) synthesizes unknown-typed `var` `"b.x"`, bypassing `JSRem`.
+- [ ] **BUG-22** ([midspiral/LemmaScript#438](https://github.com/midspiral/LemmaScript/issues/438), Dafny & Lean): `ruleImplOptional` treats bare optional premise `x ==> B` on `boolean`/`number`/`string | undefined` as `x !== undefined`.
+- [ ] **BUG-23** ([midspiral/LemmaScript#439](https://github.com/midspiral/LemmaScript/issues/439), Dafny & Lean): `for..of` disagrees with JS on in-loop collection reassignment and growth.
+- [ ] **BUG-24** ([midspiral/LemmaScript#440](https://github.com/midspiral/LemmaScript/issues/440), Dafny & Lean): `Map<K, V | undefined>.get(k)` and `peephole.ts` map-get rules conflate `m.has(k)` with `m.get(k) !== undefined`.
 - [ ] **Secondary findings to triage / file:**
   - `null < 5` / `null <= 0` in `Nullish<T>` and `T | null` relational ops (`transform.ts:905-913,962-985`, reachable in specs & non-strict TS).
   - `for..of` with nested `continue` emits `_x_idx := _x_idx + 1` to immutable `let _x_idx` on Lean (`transform.ts:2513-2514`).
   - `eliminateReturnInLoops` misses `for..of` (`forin`) and nested `while`/`if`/`match` on Lean (`transform.ts:2218`).
 
 ### Open Formal Audit Frontiers (Lean Backend & Spec Lowering)
-- [ ] **Spec-lowering soundness:** `forall`/`exists` bounds, `==>` with optional/nullish narrowing in `ensures`/`invariant`, and `\result` substitution when `lsc` rewrites `ensures` for `Option`/`Nullish`.
-- [ ] **`continue` inside `switch` inside a loop:** Dual of BUG-04 (`#414`), plus labeled `break`/`continue` and early `return` inside nested loops.
-- [ ] **Lean arithmetic & coercion boundaries:** `Nat` subtraction underflow under `//@ type x nat`, `Math.ceil`/`Math.trunc`/negative modulo `%`, and `Int`/`Nat` coercions.
+- [ ] **Remaining spec-lowering soundness:** `forall`/`exists` bounds, `old(...)`, and `\result` substitution when `lsc` rewrites `ensures` for `Option`/`Nullish`.
+- [ ] **Labeled `break`/`continue` and nested-loop early `return`** (`eliminateReturnInLoops`).
 - [ ] **Evaluation order & short-circuiting:** Short-circuiting `&&`/`||`/`??`/`?.` and nested calls inside array indices or record spreads.

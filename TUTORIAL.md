@@ -276,8 +276,8 @@ A generated `*Valid.lean` file always has **4 sections**:
 * Asserts identical return values across 250 randomized + edge-case inputs (50 per example).
 
 ### `tools/mutation-test.mjs` — Testing the Validator Itself
-* Takes copies of `Generated/*Valid.lean`, injects 6 realistic translator bugs into the Velvet `method` definitions (dropping `prove_correct` and `*_ts_sound` to isolate `*_sim`), and runs `lean` in parallel to verify **every single bug is rejected by `*_sim`**.
-* Specifically verifies for Mutation #1 (`clamp` → `return lo`) that **Velvet's `prove_correct clamp` still succeeds** while `clamp_sim` rejects it—proving that translation validation catches unsoundness that Velvet alone cannot see.
+* Takes copies of `Generated/*Valid.lean` and `Examples/*Valid.lean`, injects 16 realistic translator bugs into the Velvet `method` definitions (dropping `prove_correct` and `*_ts_sound` to isolate `*_sim`), plus 2 contract-tampering bugs (`ensures := True` and `requires := False` in `ClampValid.lean`, isolating Section 4 `clamp_ts_sound` after confirming Velvet `prove_correct` and `clamp_sim` still pass), and runs `lean` in bounded parallel batches to verify **18/18 bugs are rejected**.
+* Specifically verifies for Mutation #1 (`clamp` → `return lo`) that **Velvet's `prove_correct clamp` still succeeds** while `clamp_sim` rejects it, and for Mutations #17–18 that **both Velvet `prove_correct` and `clamp_sim` still succeed** while independent contract refinement in `clamp_ts_sound` rejects them.
 * Conversely, semantically equivalent translations (such as `if result < lo then result := lo` rewritten to `if result ≤ lo then result := lo`) are *accepted* by `clamp_sim` because `Sim` validates semantic behavior rather than syntactic equality.
 
 ---
@@ -288,12 +288,12 @@ A generated `*Valid.lean` file always has **4 sections**:
 
 | Component | Status | Notes |
 |---|---|---|
-| LemmaScript `lsc` imperative body lowering (`extract`, `resolve`, `transform`, `narrow`, `peephole`, `lean-emit`) | **Untrusted** | Removed from the TCB for validated functions (contract spec translation stays trusted — see last row) |
+| LemmaScript `lsc` imperative body lowering (`extract`, `resolve`, `transform`, `narrow`, `peephole`, `lean-emit`) | **Untrusted** | Removed from the TCB for validated functions |
+| LemmaScript `lsc` contract translation (`//@ requires` / `//@ ensures` → Velvet `requires`/`ensures`) | **Untrusted** (`live-gen`) | Removed from the TCB for the 6 `live-gen` modules via independent `.ts` spec parsing and Hoare contract refinement (`P_src → P_velvet` and `Q_velvet → Q_src`); hand-written `Examples/*` still verify against stated Lean contracts |
 | `tools/gen-valid.mjs` proof generator | **Untrusted** | Lean 4 independently checks every generated proof |
 | Lean 4 kernel + `Std.Internal.Do` | Trusted | Standard proof assistant TCB |
 | `TSCore` semantics (`TSCore.lean`) | Trusted | Small (~200 LoC), empirically grounded against Node.js via `diff-test.mjs` |
-| TypeScript AST walker in `gen-valid.mjs` (`ts.createSourceFile` → `TSCore.Stmt`) | Trusted | Uses `tsc`'s canonical parser; must faithfully map supported TS AST nodes into `TSCore.Stmt` (verified indirectly by `diff-test.mjs`) |
-| Contract specs (`requires`/`ensures` text) | Trusted | Currently copied verbatim from `.def.lean` into `*_ts_sound` |
+| TypeScript AST + spec walker in `gen-valid.mjs` (`ts.createSourceFile` → `TSCore.Stmt` + `//@ requires`/`ensures` parser) | Trusted | Uses `tsc`'s canonical parser; must faithfully map supported TS AST nodes and contract expressions into Lean (body verified indirectly by `diff-test.mjs`) |
 
 ### How to Add a New TypeScript Feature
 

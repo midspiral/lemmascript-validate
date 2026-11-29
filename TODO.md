@@ -6,7 +6,7 @@ Concrete next steps for shrinking the TCB, scaling automated certificate generat
 
 ## 1. Shrink the Remaining TCB
 
-- [ ] **Independent contract translation (`//@ requires` / `//@ ensures`):** Parse annotations directly from `.ts` into `TSCore` predicates and prove `pre_ts → pre_velvet` and `post_velvet → post_ts`, removing `lsc`'s spec lowering from the TCB (currently weakening an `ensures` clause to `True` in `.def.lean` is not caught by body simulation alone).
+- [x] **Independent contract translation (`//@ requires` / `//@ ensures`) for `live-gen` modules:** `tools/gen-valid.mjs` now parses `//@ requires`/`//@ ensures` directly from `.ts` (zero `.def.lean` scraping) and proves `P_src → P_velvet` and `Q_velvet → Q_src` inside `*_ts_sound` (mutation-tested with `ensures := True` and `requires := False`). Next: extend to the remaining `live-synced` modules as they become `live-gen`.
 - [ ] **Strict TypeScript type-checking in `tools/gen-valid.mjs`:** Upgrade from syntax-only `ts.createSourceFile` to `ts.createProgram` + `ts.getPreEmitDiagnostics` so malformed TypeScript is rejected before `TSCore` AST emission.
 
 ## 2. Scale Auto-Generation (`live-gen` Coverage)

@@ -337,14 +337,337 @@ function emitStmtLean(s) {
 function parseAnnotations(annots) {
   const natVars = new Set();
   const requires = [];
+  const ensures = [];
   const invariants = [];
   for (const a of annots) {
     const typeMatch = a.match(/^type\s+([A-Za-z_]\w*)\s+nat$/);
     if (typeMatch) natVars.add(typeMatch[1]);
     else if (a.startsWith("requires ")) requires.push(a.slice("requires ".length).trim());
+    else if (a.startsWith("ensures ")) ensures.push(a.slice("ensures ".length).trim());
     else if (a.startsWith("invariant ")) invariants.push(a.slice("invariant ".length).trim());
   }
-  return { natVars, requires, invariants };
+  return { natVars, requires, ensures, invariants };
+}
+
+// ── 3b. Independent TS Contract (`//@ requires` / `//@ ensures`) Parser ─────
+// Parses source-level `//@ requires` / `//@ ensures` annotations directly from
+// `.ts` (never reading `requires`/`ensures` from `.def.lean`!), so Lean checks
+// both `P_src → P_velvet` and `Q_velvet → Q_src` inside `*_ts_sound`.
+
+function tokenizeSpec(src) {
+  const tokens = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    const three = src.slice(i, i + 3);
+    if (three === "==>" || three === "===" || three === "!==") {
+      tokens.push({ kind: "op", value: three });
+      i += 3;
+      continue;
+    }
+    const two = src.slice(i, i + 2);
+    if (two === "<=" || two === ">=" || two === "&&" || two === "||") {
+      tokens.push({ kind: "op", value: two });
+      i += 2;
+      continue;
+    }
+    if (src.startsWith("\\result", i)) {
+      tokens.push({ kind: "result", value: "\\result" });
+      i += "\\result".length;
+      continue;
+    }
+    if ("()[],.:+-*<>!".includes(ch)) {
+      tokens.push({ kind: ch, value: ch });
+      i++;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      let j = i;
+      while (j < src.length && /[0-9]/.test(src[j])) j++;
+      tokens.push({ kind: "num", value: Number(src.slice(i, j)) });
+      i = j;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let j = i;
+      while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j++;
+      tokens.push({ kind: "ident", value: src.slice(i, j) });
+      i = j;
+      continue;
+    }
+    throw new Error(`Unsupported token in //@ contract at offset ${i}: ${JSON.stringify(src.slice(i, i + 16))}`);
+  }
+  tokens.push({ kind: "eof", value: "" });
+  return tokens;
+}
+
+class SpecParser {
+  constructor(src) {
+    this.src = src;
+    this.tokens = tokenizeSpec(src);
+    this.pos = 0;
+  }
+  peek(offset = 0) { return this.tokens[this.pos + offset] ?? { kind: "eof", value: "" }; }
+  next() { return this.tokens[this.pos++]; }
+  expect(kind, value) {
+    const t = this.next();
+    if (t.kind !== kind || (value !== undefined && t.value !== value)) {
+      throw new Error(`Contract parse error in "${this.src}": expected ${kind}${value ? `(${value})` : ""}, got ${t.kind}(${t.value})`);
+    }
+    return t;
+  }
+  parse() {
+    const expr = this.parseImpl();
+    if (this.peek().kind !== "eof") {
+      throw new Error(`Trailing token in contract "${this.src}": ${this.peek().kind}(${this.peek().value})`);
+    }
+    return expr;
+  }
+  parseImpl() {
+    const left = this.parseOr();
+    if (this.peek().kind === "op" && this.peek().value === "==>") {
+      this.next();
+      return { kind: "impl", lhs: left, rhs: this.parseImpl() };
+    }
+    return left;
+  }
+  parseOr() {
+    let left = this.parseAnd();
+    while (this.peek().kind === "op" && this.peek().value === "||") {
+      this.next();
+      left = { kind: "or", lhs: left, rhs: this.parseAnd() };
+    }
+    return left;
+  }
+  parseAnd() {
+    let left = this.parseEq();
+    while (this.peek().kind === "op" && this.peek().value === "&&") {
+      this.next();
+      left = { kind: "and", lhs: left, rhs: this.parseEq() };
+    }
+    return left;
+  }
+  parseEq() {
+    let left = this.parseRel();
+    while (this.peek().kind === "op" && (this.peek().value === "===" || this.peek().value === "!==")) {
+      const op = this.next().value === "===" ? "eq" : "neq";
+      left = { kind: "cmp", op, lhs: left, rhs: this.parseRel() };
+    }
+    return left;
+  }
+  parseRel() {
+    let left = this.parseAdd();
+    while (
+      this.peek().kind === "<" || this.peek().kind === ">" ||
+      (this.peek().kind === "op" && (this.peek().value === "<=" || this.peek().value === ">="))
+    ) {
+      const tok = this.next().value;
+      const op = { "<": "lt", "<=": "le", ">": "gt", ">=": "ge" }[tok];
+      left = { kind: "cmp", op, lhs: left, rhs: this.parseAdd() };
+    }
+    return left;
+  }
+  parseAdd() {
+    let left = this.parseMul();
+    while (this.peek().kind === "+" || this.peek().kind === "-") {
+      const op = this.next().value === "+" ? "add" : "sub";
+      left = { kind: "arith", op, lhs: left, rhs: this.parseMul() };
+    }
+    return left;
+  }
+  parseMul() {
+    let left = this.parseUnary();
+    while (this.peek().kind === "*") {
+      this.next();
+      left = { kind: "arith", op: "mul", lhs: left, rhs: this.parseUnary() };
+    }
+    return left;
+  }
+  parseUnary() {
+    if (this.peek().kind === "!") {
+      this.next();
+      return { kind: "not", expr: this.parseUnary() };
+    }
+    if (this.peek().kind === "-") {
+      this.next();
+      const inner = this.parseUnary();
+      if (inner.kind === "intLit") return { kind: "intLit", value: -inner.value };
+      return { kind: "neg", expr: inner };
+    }
+    return this.parsePostfix();
+  }
+  parsePostfix() {
+    let expr = this.parsePrimary();
+    while (true) {
+      if (this.peek().kind === ".") {
+        this.next();
+        const prop = this.expect("ident").value;
+        if (prop === "length") expr = { kind: "arrLen", arr: expr };
+        else throw new Error(`Unsupported property .${prop} in contract "${this.src}"`);
+      } else if (this.peek().kind === "[") {
+        this.next();
+        const idx = this.parseImpl();
+        this.expect("]");
+        expr = { kind: "arrIdx", arr: expr, idx };
+      } else if (this.peek().kind === "(") {
+        if (expr.kind !== "var") throw new Error(`Unsupported call target in contract "${this.src}"`);
+        this.next();
+        const args = [];
+        if (this.peek().kind !== ")") {
+          while (true) {
+            args.push(this.parseImpl());
+            if (this.peek().kind === ",") this.next();
+            else break;
+          }
+        }
+        this.expect(")");
+        expr = { kind: "call", fn: expr.name, args };
+      } else {
+        break;
+      }
+    }
+    return expr;
+  }
+  parsePrimary() {
+    const t = this.peek();
+    if (t.kind === "ident" && (t.value === "forall" || t.value === "exists") && this.peek(1).kind === "(") {
+      const q = this.next().value;
+      this.expect("(");
+      const varName = this.expect("ident").value;
+      let varTy = "Int";
+      if (this.peek().kind === ":") {
+        this.next();
+        const tyName = this.expect("ident").value;
+        if (tyName === "nat") varTy = "Nat";
+        else if (tyName === "int" || tyName === "number") varTy = "Int";
+        else throw new Error(`Unsupported quantifier type ${tyName} in contract "${this.src}"`);
+      }
+      this.expect(",");
+      const body = this.parseImpl();
+      this.expect(")");
+      return { kind: "quant", q, varName, varTy, body };
+    }
+    if (t.kind === "result") { this.next(); return { kind: "var", name: "res" }; }
+    if (t.kind === "num") { this.next(); return { kind: "intLit", value: t.value }; }
+    if (t.kind === "ident" && (t.value === "true" || t.value === "false")) {
+      this.next();
+      return { kind: "boolLit", value: t.value === "true" };
+    }
+    if (t.kind === "ident") { this.next(); return { kind: "var", name: t.value }; }
+    if (t.kind === "(") {
+      this.next();
+      const inner = this.parseImpl();
+      this.expect(")");
+      return inner;
+    }
+    throw new Error(`Unsupported token in contract "${this.src}": ${t.kind}(${t.value})`);
+  }
+}
+
+function inferSpecTy(e, scope, pureFnRetTys) {
+  switch (e.kind) {
+    case "var": return scope[e.name] ?? "Int";
+    case "intLit": return e.value >= 0 ? "NatLit" : "Int";
+    case "boolLit": return "Bool";
+    case "arrLen": return "Nat";
+    case "arrIdx": return "Int";
+    case "neg": return "Int";
+    case "arith": {
+      const l = inferSpecTy(e.lhs, scope, pureFnRetTys);
+      const r = inferSpecTy(e.rhs, scope, pureFnRetTys);
+      if (e.op !== "sub" && (l === "Nat" || l === "NatLit") && (r === "Nat" || r === "NatLit") && (l === "Nat" || r === "Nat")) {
+        return "Nat";
+      }
+      return "Int";
+    }
+    case "call": return pureFnRetTys.get(e.fn) ?? "Int";
+    default: return "Prop";
+  }
+}
+
+function renderSpecTerm(e, scope, pureFnRetTys, expectedTy = null) {
+  switch (e.kind) {
+    case "var": {
+      const ty = scope[e.name];
+      if (!ty) throw new Error(`Unbound variable in //@ contract: ${e.name}`);
+      if (expectedTy === "Int" && ty === "Nat") return `(↑${e.name} : Int)`;
+      return e.name;
+    }
+    case "intLit":
+      if (e.value < 0) return `(${e.value} : Int)`;
+      return expectedTy === "Nat" ? `(${e.value} : Nat)` : `(${e.value} : Int)`;
+    case "boolLit": return e.value ? "true" : "false";
+    case "arrLen": {
+      const arr = renderSpecTerm(e.arr, scope, pureFnRetTys);
+      return expectedTy === "Int" ? `(↑${arr}.size : Int)` : `${arr}.size`;
+    }
+    case "arrIdx": {
+      const arr = renderSpecTerm(e.arr, scope, pureFnRetTys);
+      const idxTy = inferSpecTy(e.idx, scope, pureFnRetTys);
+      if (idxTy === "Nat" || idxTy === "NatLit") {
+        return `${arr}[${renderSpecTerm(e.idx, scope, pureFnRetTys, "Nat")}]!`;
+      }
+      return `${arr}[(${renderSpecTerm(e.idx, scope, pureFnRetTys, "Int")}).toNat]!`;
+    }
+    case "neg":
+      return `(-${renderSpecTerm(e.expr, scope, pureFnRetTys, "Int")})`;
+    case "arith": {
+      const sym = { add: "+", sub: "-", mul: "*" }[e.op];
+      const ty = expectedTy ?? (inferSpecTy(e, scope, pureFnRetTys) === "Nat" ? "Nat" : "Int");
+      return `(${renderSpecTerm(e.lhs, scope, pureFnRetTys, ty)} ${sym} ${renderSpecTerm(e.rhs, scope, pureFnRetTys, ty)})`;
+    }
+    case "call": {
+      const callee = pureFnRetTys.has(e.fn) ? `Pure.${e.fn}` : e.fn;
+      const renderedArgs = e.args.map((a) => {
+        const aTy = inferSpecTy(a, scope, pureFnRetTys);
+        return renderSpecTerm(a, scope, pureFnRetTys, aTy === "Nat" ? "Nat" : null);
+      });
+      return `(${callee} ${renderedArgs.join(" ")})`;
+    }
+    default:
+      throw new Error(`Expected term in //@ contract, got ${e.kind}`);
+  }
+}
+
+function renderSpecProp(e, scope, pureFnRetTys) {
+  switch (e.kind) {
+    case "impl":
+      return `(${renderSpecProp(e.lhs, scope, pureFnRetTys)} → ${renderSpecProp(e.rhs, scope, pureFnRetTys)})`;
+    case "and":
+      return `(${renderSpecProp(e.lhs, scope, pureFnRetTys)} ∧ ${renderSpecProp(e.rhs, scope, pureFnRetTys)})`;
+    case "or":
+      return `(${renderSpecProp(e.lhs, scope, pureFnRetTys)} ∨ ${renderSpecProp(e.rhs, scope, pureFnRetTys)})`;
+    case "not":
+      return `(¬ ${renderSpecProp(e.expr, scope, pureFnRetTys)})`;
+    case "quant": {
+      const qSym = e.q === "forall" ? "∀" : "∃";
+      const nextScope = { ...scope, [e.varName]: e.varTy };
+      return `(${qSym} ${e.varName} : ${e.varTy}, ${renderSpecProp(e.body, nextScope, pureFnRetTys)})`;
+    }
+    case "cmp": {
+      const sym = { eq: "=", neq: "≠", lt: "<", le: "≤", gt: ">", ge: "≥" }[e.op];
+      const lTy = inferSpecTy(e.lhs, scope, pureFnRetTys);
+      const rTy = inferSpecTy(e.rhs, scope, pureFnRetTys);
+      if (lTy === "Bool" || rTy === "Bool") {
+        return `(${renderSpecTerm(e.lhs, scope, pureFnRetTys, "Bool")} ${sym} ${renderSpecTerm(e.rhs, scope, pureFnRetTys, "Bool")})`;
+      }
+      const bothNat =
+        (lTy === "Nat" && (rTy === "Nat" || rTy === "NatLit")) ||
+        (rTy === "Nat" && (lTy === "Nat" || lTy === "NatLit"));
+      const cmpTy = bothNat ? "Nat" : "Int";
+      return `(${renderSpecTerm(e.lhs, scope, pureFnRetTys, cmpTy)} ${sym} ${renderSpecTerm(e.rhs, scope, pureFnRetTys, cmpTy)})`;
+    }
+    case "call": {
+      const retTy = pureFnRetTys.get(e.fn);
+      const term = renderSpecTerm(e, scope, pureFnRetTys);
+      return retTy === "Bool" ? `(${term} = true)` : term;
+    }
+    case "boolLit":
+      return e.value ? "True" : "False";
+    default:
+      throw new Error(`Unsupported proposition node in //@ contract: ${e.kind}`);
+  }
 }
 
 function collectAssignedVars(stmts, acc = new Set()) {
@@ -601,11 +924,19 @@ theorem sorted_mono (arr : Array Int) (hs : Pure.sorted arr = true) (i j : Nat)
     return out;
   };
 
-  // Extract Velvet method requires/ensures count & expressions directly from defSrc
-  const methodBlockMatch = defSrc.match(new RegExp(`method\\s+${fn.name}\\b[\\s\\S]*?\\n\\s*do\\b`));
-  const methodHeader = methodBlockMatch ? methodBlockMatch[0] : "";
-  const reqMatches = [...methodHeader.matchAll(/requires\s+\w+\s*:\s*\((.*)\s*:\s*Prop\)/g)].map((m) => m[1].trim());
-  const ensMatches = [...methodHeader.matchAll(/ensures\s+\w+\s*:\s*\((.*)\s*:\s*Prop\)/g)].map((m) => m[1].trim());
+  // Independently parse source-level `//@ requires` and `//@ ensures` from `.ts`
+  // (never scraping contracts from `.def.lean`!), so Lean checks contract refinement
+  // (`P_src → P_velvet` and `Q_velvet → Q_src`) inside `*_ts_sound`.
+  const pureFnRetTys = new Map(
+    funcs.filter((f) => f.name !== fn.name).map((f) => [f.name, tsTypeToLean(f.retType)])
+  );
+  const reqScope = Object.fromEntries(paramSpecs.map((p) => [p.name, p.ty]));
+  const ensScope = { ...reqScope, res: retLeanTy };
+  const srcReqs = fnHints.requires.map((r) => renderSpecProp(new SpecParser(r).parse(), reqScope, pureFnRetTys));
+  const srcEns = fnHints.ensures.map((e) => renderSpecProp(new SpecParser(e).parse(), ensScope, pureFnRetTys));
+  if (srcEns.length === 0) {
+    throw new Error(`${exampleName}: expected at least one //@ ensures annotation in ${exampleName}.ts`);
+  }
 
   // Extract input precondition bounds hints (e.g. `arr.length > 0`)
   const paramScope = Object.fromEntries(paramSpecs.map((p) => [p.name, { expr: p.name, ty: p.ty }]));
@@ -961,37 +1292,24 @@ ${[...stepVars].reverse().map((sv) => `  have h_chain := ts_seq_func (hnj := rfl
   all_goals omega`;
   }
 
-  // Build final soundness theorem statement & proof!
+  // Build final soundness theorem statement & proof from independent TS contracts!
   const initEnvLean = `[${paramSpecs.map((p) => `("${p.name}", ${valWrap(p.name, p.ty, p.arrLoc)})`).join(", ")}]`;
   const heapArrs = paramSpecs.filter((p) => p.ty === "Array Int").map((p) => p.name);
   const initStateLean = `{ env := ${initEnvLean}, heap := #[${heapArrs.join(", ")}] }`;
-  const reqParams = reqMatches.map((r, i) => `(hreq_${i + 1} : ${r})`).join(" ");
-  const ensProps = ensMatches.map((e) => `(${e})`).join(" ∧\n        ");
-  const meetUnpackLines = [];
-  if (ensMatches.length === 1) {
-    meetUnpackLines.push(`  have he1 := hpost`);
-    meetUnpackLines.push(`  simp [Named.mk_eq] at he1`);
-    meetUnpackLines.push(`  exact ⟨res, hveq, he1⟩`);
-  } else {
-    let cur = "hpost";
-    const names = [];
-    for (let i = 0; i < ensMatches.length - 1; i++) {
-      const n = `he${i + 1}`;
-      const rest = i === ensMatches.length - 2 ? `he${i + 2}` : `hrest${i + 1}`;
-      meetUnpackLines.push(`  have ⟨${n}, ${rest}⟩ := prop_meet_elim ${cur}`);
-      names.push(n);
-      if (i === ensMatches.length - 2) names.push(rest);
-      cur = rest;
-    }
-    meetUnpackLines.push(`  simp [Named.mk_eq] at ${names.join(" ")}`);
-    meetUnpackLines.push(`  exact ⟨res, hveq, ${names.join(", ")}⟩`);
-  }
+  const reqParams = srcReqs.map((r, i) => `(hreq_${i + 1} : ${r})`).join(" ");
+  const ensProps = srcEns.join(" ∧\n        ");
 
-  const preProof = reqMatches.length === 0
-    ? `by trivial`
-    : reqMatches.length === 1
-      ? `by simp [Named.mk_eq]; exact hreq_1`
-      : `by simp [Named.mk_eq]; exact ⟨${reqMatches.map((_, i) => `hreq_${i + 1}`).join(", ")}⟩`;
+  // Contract refinement proof 1 (contravariant): `P_src → P_velvet`.
+  // Fails immediately if lsc strengthens `requires` (e.g. to `False`).
+  const preProof = `by prove_contract_pre`;
+
+  // Contract refinement proof 2 (covariant): `Q_velvet → Q_src`.
+  // Unpacks Velvet's `⊓`-conjunction generically without reading `.def.lean`,
+  // and fails immediately if lsc weakens `ensures` (e.g. to `True`).
+  const postRefineLines = [
+    `  refine ⟨res, hveq, ?_⟩`,
+    `  prove_contract_post hpost`,
+  ];
 
   const relInProof = reqBoundsHints.length === 0
     ? `by simp [R_in, Env.get?]`
@@ -1048,7 +1366,7 @@ theorem ${fn.name}_ts_sound ${paramDeclStr} ${reqParams} :
   refine ⟨hsound.1, ?_⟩
   intro vh hret
   rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
-${meetUnpackLines.join("\n")}
+${postRefineLines.join("\n")}
 
 end Generated.${capName}
 `;

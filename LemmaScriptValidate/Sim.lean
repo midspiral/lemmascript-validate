@@ -398,6 +398,37 @@ theorem Sim.forInRange {τ σ : Type}
 theorem prop_meet_elim {p q : Prop} (h : p ⊓ q) : p ∧ q :=
   ⟨meet_le_left p q h, meet_le_right p q h⟩
 
+/-- Rewrite a lattice meet `p ⊓ q` on `Prop` to `p ∧ q` (used by independent contract checks). -/
+@[simp] theorem prop_meet_iff (p q : Prop) : (p ⊓ q) ↔ (p ∧ q) :=
+  ⟨prop_meet_elim, fun ⟨hp, hq⟩ => le_meet (x := True) (y := p) (z := q) (fun _ => hp) (fun _ => hq) trivial⟩
+
+/-- Unpack Velvet's pure-prop lifting `⌜p⌝` on `Prop` without touching inner expressions. -/
+theorem prop_ofProp_iff (p : Prop) : (⌜p⌝ : Prop) ↔ p := by simp
+
+/-- Prove contravariant contract refinement `P_src → P_velvet` by unpacking Velvet's
+    `⊓` / `⌜·⌝` / `Named.mk` / `⊤` wrappers without simplifying inner expressions. -/
+macro "prove_contract_pre" : tactic =>
+  `(tactic| (
+    repeat (first
+      | rw [prop_meet_iff]
+      | rw [prop_ofProp_iff]
+      | rw [Named.mk_eq]
+      | rw [Lean.Order.top_prop_eq])
+    try simp only [and_imp]
+    repeat (first | assumption | trivial | omega | cases ‹_ ∧ _› | constructor)))
+
+/-- Prove covariant contract refinement `Q_velvet → Q_src` from `hpost` by unpacking
+    Velvet's `⊓` / `⌜·⌝` / `Named.mk` / `⊤` wrappers without simplifying inner expressions. -/
+macro "prove_contract_post" h:ident : tactic =>
+  `(tactic| (
+    repeat (first
+      | rw [prop_meet_iff] at $h:ident
+      | rw [prop_ofProp_iff] at $h:ident
+      | rw [Named.mk_eq] at $h:ident
+      | rw [Lean.Order.top_prop_eq] at $h:ident)
+    try simp only [and_imp] at $h:ident ⊢
+    repeat (first | assumption | exact $h:ident | cases ‹_ ∧ _› | constructor)))
+
 /-- End-to-end soundness theorem composing Velvet's `Triple` with `Sim`. -/
 theorem Sim.sound_of_triple {τ₁ τ₂ σ₁ σ₂ : Type _}
     {R_in : τ₁ → σ₁ → Prop} {R_out : τ₂ → σ₂ → Prop}

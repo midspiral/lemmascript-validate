@@ -125,10 +125,9 @@ theorem linearSearch_ts_sound (arr : Array Int) (target : Int)  :
     ¬ FuncFail linearSearchAST { env := [("arr", .arrRef 0), ("target", .int target)], heap := #[arr] } ∧
     ∀ vh, FuncRet linearSearchAST { env := [("arr", .arrRef 0), ("target", .int target)], heap := #[arr] } vh →
       ∃ res : Int, vh.1 = .int res ∧
-        (res ≥ -1) ∧
-        (res < arr.size) ∧
-        (res ≥ 0 → arr[res.toNat]! = target) ∧
-        (res = -1 → ∀ k : Nat, k < arr.size → arr[k]! ≠ target) := by
+        ((res ≥ (-1 : Int)) ∧ (res < (↑arr.size : Int))) ∧
+        ((res ≥ (0 : Int)) → (arr[(res).toNat]! = target)) ∧
+        ((res = (-1 : Int)) → (∀ k : Nat, ((k < arr.size) → (arr[k]! ≠ target)))) := by
   have hvelvet := linearSearch.spec arr target
   have hsound := Sim.sound_of_triple
     (s₀ := ())
@@ -136,15 +135,12 @@ theorem linearSearch_ts_sound (arr : Array Int) (target : Int)  :
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (linearSearch_sim arr target)
-    (by trivial)
+    (by prove_contract_pre)
     (by simp [R_in, Env.get?])
   refine ⟨hsound.1, ?_⟩
   intro vh hret
   rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
-  have ⟨he1, hrest1⟩ := prop_meet_elim hpost
-  have ⟨he2, hrest2⟩ := prop_meet_elim hrest1
-  have ⟨he3, he4⟩ := prop_meet_elim hrest2
-  simp [Named.mk_eq] at he1 he2 he3 he4
-  exact ⟨res, hveq, he1, he2, he3, he4⟩
+  refine ⟨res, hveq, ?_⟩
+  prove_contract_post hpost
 
 end Generated.LinearSearch

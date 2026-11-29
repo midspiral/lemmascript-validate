@@ -87,12 +87,11 @@ theorem clamp_sim (x : Int) (lo : Int) (hi : Int) :
 
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 
-theorem clamp_ts_sound (x : Int) (lo : Int) (hi : Int) (hreq_1 : lo ≤ hi) :
+theorem clamp_ts_sound (x : Int) (lo : Int) (hi : Int) (hreq_1 : (lo ≤ hi)) :
     ¬ FuncFail clampAST { env := [("x", .int x), ("lo", .int lo), ("hi", .int hi)], heap := #[] } ∧
     ∀ vh, FuncRet clampAST { env := [("x", .int x), ("lo", .int lo), ("hi", .int hi)], heap := #[] } vh →
       ∃ res : Int, vh.1 = .int res ∧
-        (res ≥ lo) ∧
-        (res ≤ hi) := by
+        ((res ≥ lo) ∧ (res ≤ hi)) := by
   have hvelvet := clamp.spec x lo hi
   have hsound := Sim.sound_of_triple
     (s₀ := ())
@@ -100,13 +99,12 @@ theorem clamp_ts_sound (x : Int) (lo : Int) (hi : Int) (hreq_1 : lo ≤ hi) :
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (clamp_sim x lo hi)
-    (by simp [Named.mk_eq]; exact hreq_1)
+    (by prove_contract_pre)
     (by simp [R_in, Env.get?]; omega)
   refine ⟨hsound.1, ?_⟩
   intro vh hret
   rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
-  have ⟨he1, he2⟩ := prop_meet_elim hpost
-  simp [Named.mk_eq] at he1 he2
-  exact ⟨res, hveq, he1, he2⟩
+  refine ⟨res, hveq, ?_⟩
+  prove_contract_post hpost
 
 end Generated.Clamp

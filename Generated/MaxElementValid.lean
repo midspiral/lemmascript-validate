@@ -111,12 +111,12 @@ theorem maxElement_sim (arr : Array Int) :
 
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 
-theorem maxElement_ts_sound (arr : Array Int) (hreq_1 : arr.size > 0) :
+theorem maxElement_ts_sound (arr : Array Int) (hreq_1 : (arr.size > (0 : Nat))) :
     ¬ FuncFail maxElementAST { env := [("arr", .arrRef 0)], heap := #[arr] } ∧
     ∀ vh, FuncRet maxElementAST { env := [("arr", .arrRef 0)], heap := #[arr] } vh →
       ∃ res : Int, vh.1 = .int res ∧
-        (∀ k : Nat, k < arr.size → arr[k]! ≤ res) ∧
-        (∃ k : Nat, k < arr.size ∧ arr[k]! = res) := by
+        (∀ k : Nat, ((k < arr.size) → (arr[k]! ≤ res))) ∧
+        (∃ k : Nat, ((k < arr.size) ∧ (arr[k]! = res))) := by
   have hvelvet := maxElement.spec arr
   have hsound := Sim.sound_of_triple
     (s₀ := ())
@@ -124,13 +124,12 @@ theorem maxElement_ts_sound (arr : Array Int) (hreq_1 : arr.size > 0) :
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (maxElement_sim arr)
-    (by simp [Named.mk_eq]; exact hreq_1)
+    (by prove_contract_pre)
     (by simp [R_in, Env.get?]; omega)
   refine ⟨hsound.1, ?_⟩
   intro vh hret
   rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
-  have ⟨he1, he2⟩ := prop_meet_elim hpost
-  simp [Named.mk_eq] at he1 he2
-  exact ⟨res, hveq, he1, he2⟩
+  refine ⟨res, hveq, ?_⟩
+  prove_contract_post hpost
 
 end Generated.MaxElement

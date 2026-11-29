@@ -114,7 +114,7 @@ theorem arraySum_ts_sound (arr : Array Int)  :
     ¬ FuncFail arraySumAST { env := [("arr", .arrRef 0)], heap := #[arr] } ∧
     ∀ vh, FuncRet arraySumAST { env := [("arr", .arrRef 0)], heap := #[arr] } vh →
       ∃ res : Int, vh.1 = .int res ∧
-        (res = sumTo arr arr.size) := by
+        (res = (sumTo arr arr.size)) := by
   have hvelvet := arraySum.spec arr
   have hsound := Sim.sound_of_triple
     (s₀ := ())
@@ -122,13 +122,12 @@ theorem arraySum_ts_sound (arr : Array Int)  :
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (arraySum_sim arr)
-    (by trivial)
+    (by prove_contract_pre)
     (by simp [R_in, Env.get?])
   refine ⟨hsound.1, ?_⟩
   intro vh hret
   rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
-  have he1 := hpost
-  simp [Named.mk_eq] at he1
-  exact ⟨res, hveq, he1⟩
+  refine ⟨res, hveq, ?_⟩
+  prove_contract_post hpost
 
 end Generated.ArraySum

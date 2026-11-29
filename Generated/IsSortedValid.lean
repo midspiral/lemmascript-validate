@@ -118,12 +118,12 @@ theorem isSorted_sim (arr : Array Int) :
 
 /-! ## 4. End-to-End Soundness Theorem on TSCore -/
 
-theorem isSorted_ts_sound (arr : Array Int) (hreq_1 : arr.size > 0) :
+theorem isSorted_ts_sound (arr : Array Int) (hreq_1 : (arr.size > (0 : Nat))) :
     ¬ FuncFail isSortedAST { env := [("arr", .arrRef 0)], heap := #[arr] } ∧
     ∀ vh, FuncRet isSortedAST { env := [("arr", .arrRef 0)], heap := #[arr] } vh →
       ∃ res : Bool, vh.1 = .bool res ∧
-        (res = true → ∀ k : Nat, k + 1 < arr.size → arr[k]! ≤ arr[k + 1]!) ∧
-        (res = false → ∃ k : Nat, k + 1 < arr.size ∧ arr[k]! > arr[k + 1]!) := by
+        ((res = true) → (∀ k : Nat, (((k + (1 : Nat)) < arr.size) → (arr[k]! ≤ arr[(k + (1 : Nat))]!)))) ∧
+        ((res = false) → (∃ k : Nat, (((k + (1 : Nat)) < arr.size) ∧ (arr[k]! > arr[(k + (1 : Nat))]!)))) := by
   have hvelvet := isSorted.spec arr
   have hsound := Sim.sound_of_triple
     (s₀ := ())
@@ -131,13 +131,12 @@ theorem isSorted_ts_sound (arr : Array Int) (hreq_1 : arr.size > 0) :
     hvelvet
     (fun h => by simp [Named.mk_eq] at h)
     (isSorted_sim arr)
-    (by simp [Named.mk_eq]; exact hreq_1)
+    (by prove_contract_pre)
     (by simp [R_in, Env.get?]; omega)
   refine ⟨hsound.1, ?_⟩
   intro vh hret
   rcases hsound.2 vh hret with ⟨res, hpost, hveq⟩
-  have ⟨he1, he2⟩ := prop_meet_elim hpost
-  simp [Named.mk_eq] at he1 he2
-  exact ⟨res, hveq, he1, he2⟩
+  refine ⟨res, hveq, ?_⟩
+  prove_contract_post hpost
 
 end Generated.IsSorted

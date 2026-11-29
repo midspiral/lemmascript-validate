@@ -294,6 +294,23 @@ const mutations = [
   },
 ];
 
+// Contract-translation mutations: Velvet `prove_correct` AND `*_sim` both pass,
+// so ONLY independent contract refinement inside Section 4 (`*_ts_sound`) can catch them!
+const contractMutations = [
+  {
+    name: "clamp (contract weakening): translator drops ensures to `True` (passes Velvet + clamp_sim, caught by clamp_ts_sound!)",
+    file: "Generated/ClampValid.lean",
+    find: "  ensures ensures_1: (res ≥ lo : Prop)\n  ensures ensures_2: (res ≤ hi : Prop)",
+    replace: "  ensures ensures_1: (True : Prop)",
+  },
+  {
+    name: "clamp (contract strengthening): translator strengthens requires to `False` (passes Velvet + clamp_sim, caught by clamp_ts_sound!)",
+    file: "Generated/ClampValid.lean",
+    find: "  requires require_1: (lo ≤ hi : Prop)",
+    replace: "  requires require_1: (False : Prop)",
+  },
+];
+
 const envRes = spawnSync("lake", ["env", "printenv", "LEAN_PATH"], { cwd: repoRoot, encoding: "utf8" });
 if (envRes.status !== 0) throw new Error(`lake env failed: ${envRes.stderr}`);
 const leanPath = envRes.stdout.trim();
@@ -353,10 +370,43 @@ try {
     return { name: m.name, ...cls };
   });
 
+  // 3. Run contract-translation mutations (must pass BOTH Velvet prove_correct AND *_sim,
+  //    then be rejected strictly inside Section 4 `*_ts_sound`!).
+  const contractResults = await mapLimit(contractMutations, MAX_CONCURRENCY, async (m, idx) => {
+    const orig = readFileSync(path.join(repoRoot, m.file), "utf8");
+    const mutatedFull = orig.replace(m.find, m.replace);
+    if (mutatedFull === orig) {
+      throw new Error(`Contract mutation pattern did not match in ${m.file}: ${m.name}`);
+    }
+    const velvetOnly = isolateVelvetOnly(mutatedFull, m.name);
+    const vf = path.join(workDir, `cvelvet_${idx}.lean`);
+    writeFileSync(vf, velvetOnly, "utf8");
+    const vres = await runLeanAsync(leanBin, vf, leanPath);
+    if (vres.status !== 0) {
+      throw new Error(`Expected Velvet prove_correct to pass on ${m.name}:\n${vres.stdout}\n${vres.stderr}`);
+    }
+    const { text: simOnly } = isolateSimOnly(mutatedFull, m.name);
+    const sf = path.join(workDir, `csim_${idx}.lean`);
+    writeFileSync(sf, simOnly, "utf8");
+    const sres = await runLeanAsync(leanBin, sf, leanPath);
+    if (sres.status !== 0) {
+      throw new Error(`Expected *_sim alone to pass on ${m.name}:\n${sres.stdout}\n${sres.stderr}`);
+    }
+    const { idx4 } = findSections(mutatedFull, m.name);
+    const sec4StartLine = mutatedFull.slice(0, idx4).split("\n").length;
+    const ff = path.join(workDir, `cfull_${idx}.lean`);
+    writeFileSync(ff, mutatedFull, "utf8");
+    const res = await runLeanAsync(leanBin, ff, leanPath);
+    const cls = classifySimResult(res, ff, sec4StartLine);
+    return { name: m.name, ...cls };
+  });
+
+  const allResults = [...results, ...contractResults];
+  const totalCount = mutations.length + contractMutations.length;
   let caught = 0;
   let escaped = 0;
   let invalid = 0;
-  for (const r of results) {
+  for (const r of allResults) {
     if (r.kind === "proof_rejected") {
       console.log(`CAUGHT  | ${r.name}`);
       caught++;
@@ -369,7 +419,7 @@ try {
     }
   }
   console.log(
-    `\nMutation test summary: ${caught}/${mutations.length} caught by *_sim proof rejection, ${escaped} escaped, ${invalid} invalid (syntax/resource-limit/pre-sim/timeout).`
+    `\nMutation test summary: ${caught}/${totalCount} caught by proof rejection (${results.filter(r => r.kind === "proof_rejected").length}/${mutations.length} *_sim + ${contractResults.filter(r => r.kind === "proof_rejected").length}/${contractMutations.length} contract *_ts_sound), ${escaped} escaped, ${invalid} invalid (syntax/resource-limit/pre-sim/timeout).`
   );
   if (escaped > 0 || invalid > 0) process.exit(1);
 } finally {
